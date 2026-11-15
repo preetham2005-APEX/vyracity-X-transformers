@@ -48,7 +48,43 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import vc_tools as vc  # noqa: E402
 
-ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+# --- E0.1b paths ---
+# ROOT (the project) = VEYRA_PROJECT if set; else the folder that holds this Tools folder (Tools/Blender -> 2 levels up) if it
+# is a Unity project; else the current folder if it is one (a script pasted into Blender's text editor or an MCP console has
+# no usable __file__); else the folder that holds Tools, as before (E:\VeyraCity when there is no __file__ at all).
+# VC_B2_WORK (zip extraction) = <temp>/b2, where <temp> = VEYRA_TEMP if set, else /Temp on the project's drive (E:/Temp/b2
+# on the original PC); when VEYRA_PROJECT is unset and no project folder is found, <temp> stays E:/Temp, as before.
+import os  # noqa: E402
+ROOT = os.environ.get("VEYRA_PROJECT", "")
+_vc_found = bool(ROOT)
+if ROOT:
+    ROOT = os.path.abspath(ROOT)
+else:
+    _vc_file = globals().get("__file__")
+    _vc_dirs = []
+    ROOT = r"E:\VeyraCity"
+    if _vc_file:
+        ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(_vc_file)), "..", ".."))
+        _vc_dirs.append(ROOT)
+    try:
+        _vc_dirs.append(os.getcwd())
+    except OSError:
+        pass
+    for _vc_dir in _vc_dirs:
+        if os.path.isfile(os.path.join(_vc_dir, "ProjectSettings", "ProjectVersion.txt")):
+            ROOT = _vc_dir
+            _vc_found = True
+            break
+VC_TEMP = os.environ.get("VEYRA_TEMP", "")
+if VC_TEMP:
+    VC_TEMP = os.path.abspath(VC_TEMP).replace("\\", "/").rstrip("/")
+elif _vc_found:
+    VC_TEMP = os.path.splitdrive(ROOT)[0].replace("\\", "/") + "/Temp"
+else:
+    VC_TEMP = "E:/Temp"
+VC_B2_WORK = VC_TEMP + "/b2"
+# --- end E0.1b paths ---
+
 RIPPED = re.compile(r"gta|grand.?theft|liberty.?city|vice.?city|san.?andreas|los.?santos|cyberpunk.?2077|night.?city|rockstar|cd.?projekt|need.?for.?speed|forza", re.I)
 CATEGORIES = ("Road_Surface", "Sidewalk", "Building", "Prop", "Terrain", "Vegetation")
 COLOURS = {"Road_Surface": (0.15, 0.15, 0.17, 1), "Sidewalk": (0.75, 0.75, 0.72, 1), "Building": (0.9, 0.55, 0.25, 1),
@@ -941,7 +977,7 @@ def main():
                         scale = float(m.get("estimated_scale", 1.0))
     report_path = os.path.join(ROOT, o["report"] or f"Logs/ingest_{source}.json")
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    import_any(src, os.path.join("E:/Temp/b2", source))
+    import_any(src, os.path.join(VC_B2_WORK, source))
     in_tris = sum(tris(x) for x in meshes())
     normalise(scale)
     log(f"{source}: imported {len(meshes())} meshes, {in_tris:,} triangles, scale {scale}")

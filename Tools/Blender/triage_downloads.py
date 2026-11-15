@@ -1,7 +1,11 @@
 """Card B1 step 3: triage the accepted map downloads in headless Blender.
 
-    "D:\\New folder\\blender.exe" -b --factory-startup -P Tools/Blender/triage_downloads.py -- \
-        --manifest Logs/B1/licence_gate.json --out Logs/triage.json --work E:/Temp/triage
+    blender.exe -b --factory-startup -P Tools/Blender/triage_downloads.py -- \
+        --manifest Logs/B1/licence_gate.json --out Logs/triage.json [--work <folder>]
+
+Any blender.exe works ("D:\\New folder\\blender.exe" on the original PC). --manifest and --out are relative to the project:
+VEYRA_PROJECT if set, else the folder that holds Tools. --work defaults to <temp>/triage, where <temp> is VEYRA_TEMP if set,
+else /Temp on the project's drive (E:/Temp/triage on the original PC).
 
 For each ACCEPTED download under ArtSource/Downloads/FullMapModels (zip / glb / gltf / fbx / obj): safe-extract the zip
 (no absolute paths, no "..") into its own work folder, import it into an empty scene, and record: format, object count,
@@ -28,10 +32,47 @@ def arg(name, default):
     return argv[argv.index(name) + 1] if name in argv else default
 
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+# --- E0.1b paths ---
+# ROOT (the project) = VEYRA_PROJECT if set; else the folder that holds this Tools folder (Tools/Blender -> 2 levels up) if it
+# is a Unity project; else the current folder if it is one (a script pasted into Blender's text editor or an MCP console has
+# no usable __file__); else the folder that holds Tools, as before (E:\VeyraCity when there is no __file__ at all).
+# VC_TRIAGE_WORK (the --work default; the option still wins) = <temp>/triage, where <temp> = VEYRA_TEMP if set, else /Temp on
+# the project's drive (E:/Temp/triage on the original PC); when VEYRA_PROJECT is unset and no project folder is found, <temp>
+# stays E:/Temp, as before.
+import os  # noqa: E402
+ROOT = os.environ.get("VEYRA_PROJECT", "")
+_vc_found = bool(ROOT)
+if ROOT:
+    ROOT = os.path.abspath(ROOT)
+else:
+    _vc_file = globals().get("__file__")
+    _vc_dirs = []
+    ROOT = r"E:\VeyraCity"
+    if _vc_file:
+        ROOT = os.path.abspath(os.path.join(os.path.dirname(_vc_file), "..", ".."))
+        _vc_dirs.append(ROOT)
+    try:
+        _vc_dirs.append(os.getcwd())
+    except OSError:
+        pass
+    for _vc_dir in _vc_dirs:
+        if os.path.isfile(os.path.join(_vc_dir, "ProjectSettings", "ProjectVersion.txt")):
+            ROOT = _vc_dir
+            _vc_found = True
+            break
+VC_TEMP = os.environ.get("VEYRA_TEMP", "")
+if VC_TEMP:
+    VC_TEMP = os.path.abspath(VC_TEMP).replace("\\", "/").rstrip("/")
+elif _vc_found:
+    VC_TEMP = os.path.splitdrive(ROOT)[0].replace("\\", "/") + "/Temp"
+else:
+    VC_TEMP = "E:/Temp"
+VC_TRIAGE_WORK = VC_TEMP + "/triage"
+# --- end E0.1b paths ---
+
 MANIFEST = os.path.join(ROOT, arg("--manifest", "Logs/B1/licence_gate.json"))
 OUT = os.path.join(ROOT, arg("--out", "Logs/triage.json"))
-WORK = arg("--work", "E:/Temp/triage")
+WORK = arg("--work", VC_TRIAGE_WORK)
 ONLY = arg("--only", "")
 MODEL_EXT = (".glb", ".gltf", ".fbx", ".obj")
 

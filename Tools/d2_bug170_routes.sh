@@ -5,8 +5,34 @@
 # Results: Logs/D2_BUG170/Release_<route>_<mode>. Refuses to run while another Unity editor or VeyraCity player is up.
 # Usage: bash Tools/d2_bug170_routes.sh [--nobuild]
 set -u
-cd /e/VeyraCity || exit 1
-export TEMP=E:/Temp/VeyraCity TMP=E:/Temp/VeyraCity
+# --- E0.1b paths ---
+# Project: VEYRA_PROJECT, else the folder that holds this Tools folder (E:\VeyraCity on the original PC).
+# Temp root: VEYRA_TEMP, else Temp on the project's drive (E:/Temp); TEMP and TMP are <temp root>/VeyraCity.
+_vc_src="${BASH_SOURCE[0]:-}"
+_vc_src="${_vc_src//\\//}"
+if [ -n "${VEYRA_PROJECT:-}" ]; then
+  VC_PROJECT_U=$(cygpath -a -u "$VEYRA_PROJECT")
+  VC_PROJECT_U="${VC_PROJECT_U%/}"
+elif _vc_p=$(CDPATH= cd -- "$(dirname -- "$_vc_src")/.." 2>/dev/null && pwd) && [ -f "$_vc_p/ProjectSettings/ProjectVersion.txt" ]; then
+  VC_PROJECT_U="$_vc_p"
+elif [ -f "$PWD/ProjectSettings/ProjectVersion.txt" ]; then
+  VC_PROJECT_U="$PWD"
+else
+  VC_PROJECT_U="/e/VeyraCity"
+fi
+_vc_pm=$(cygpath -m "$VC_PROJECT_U")
+if [ -n "${VEYRA_TEMP:-}" ]; then
+  VC_TEMP=$(cygpath -a -m "$VEYRA_TEMP")
+  VC_TEMP="${VC_TEMP%/}"
+elif [[ "$_vc_pm" == [A-Za-z]:* ]]; then
+  VC_TEMP="${_vc_pm:0:2}/Temp"
+else
+  VC_TEMP="E:/Temp"
+fi
+export TEMP="$VC_TEMP/VeyraCity" TMP="$VC_TEMP/VeyraCity"
+# --- end E0.1b paths ---
+mkdir -p "$TEMP"  # E0.1b: the temp folder may not exist yet on a new PC (veyra_paths.cmd creates its own too)
+cd "$VC_PROJECT_U" || exit 1
 OUT=${D2_OUT:-Logs/D2_BUG170}
 mkdir -p "$OUT"
 busy() { tasklist 2>/dev/null | grep -qiE "^VeyraCity\.exe" && return 0; powershell -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter \"Name='Unity.exe'\" | Where-Object { \$_.CommandLine -match 'VeyraCity' }).Count" | grep -qv '^0'; }

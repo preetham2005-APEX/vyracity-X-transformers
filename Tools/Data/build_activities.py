@@ -7,13 +7,29 @@ Usage: python -I Tools/Data/build_activities.py
 """
 import csv, json, re, sys
 
-SRC = 'E:/VeyraCity/Assets/_Veyra/Data/location_registry.csv'
-DST = 'E:/VeyraCity/Assets/_Veyra/Resources/Activities/activities.json'
+# --- E0.1b paths ---
+# Project root: VEYRA_PROJECT if set; else the folder that holds Tools/, found from this file's location or else the
+# current folder (E:/VeyraCity on the original PC); else E:/VeyraCity as before.
+import os
+_vc_file = globals().get('__file__')
+_vc_root = os.environ.get('VEYRA_PROJECT') or ''
+if not _vc_root:
+    _vc_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_vc_file)))) if _vc_file else ''
+    if not (_vc_root and os.path.isfile(os.path.join(_vc_root, 'ProjectSettings', 'ProjectVersion.txt'))):
+        try:
+            _vc_root = os.getcwd()
+        except OSError:  # the current folder no longer exists
+            _vc_root = ''
+        if not (_vc_root and os.path.isfile(os.path.join(_vc_root, 'ProjectSettings', 'ProjectVersion.txt'))):
+            _vc_root = 'E:/VeyraCity'
+VC_PROJECT = os.path.abspath(_vc_root).replace('\\', '/')
+SRC = VC_PROJECT + '/Assets/_Veyra/Data/location_registry.csv'
+DST = VC_PROJECT + '/Assets/_Veyra/Resources/Activities/activities.json'
+ROADS = VC_PROJECT + '/Assets/_Veyra/Resources/World/roads.json'
+ROUTES = VC_PROJECT + '/Assets/_Veyra/Resources/World/routes.json'
+# --- end E0.1b paths ---
 CATS = ['Speed zone', 'Drift zone', 'Drag strip', 'Stunt jump', 'Collectible area', 'Photo challenge', 'Hidden shortcut',
         'Scenic viewpoint', 'Time trial / test', 'Garage', 'Hidden garage / barn find', 'Dealership', 'Delivery hub', 'Car meet']
-
-ROADS = 'E:/VeyraCity/Assets/_Veyra/Resources/World/roads.json'
-ROUTES = 'E:/VeyraCity/Assets/_Veyra/Resources/World/routes.json'
 
 
 def route_by_road():

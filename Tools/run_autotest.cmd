@@ -2,6 +2,7 @@
 rem Card V0: run the automated route test in a player build and write Logs\stats.json + Logs\player.log.
 rem Usage: Tools\run_autotest.cmd [route=R_SMOKE] [seconds=60, 0 = until the route is complete] [build=DevMono] [extra player args, e.g. -timeOfDay 23]
 rem Then: powershell -ExecutionPolicy Bypass -File Tools\verify_run.ps1
+rem Paths come from Tools\veyra_paths.cmd: the project is the folder above Tools; override with VEYRA_PROJECT.
 setlocal
 set "ROUTE=%~1"
 if "%ROUTE%"=="" set "ROUTE=R_SMOKE"
@@ -9,9 +10,10 @@ set "SECS=%~2"
 if "%SECS%"=="" set "SECS=60"
 set "BUILD=%~3"
 if "%BUILD%"=="" set "BUILD=DevMono"
-set "PROJECT=E:\VeyraCity"
+call "%~dp0veyra_paths.cmd"
+if errorlevel 1 exit /b 2
 set "EXE=%PROJECT%\Builds\%BUILD%\VeyraCity.exe"
-if not exist "%EXE%" (echo %EXE% not found: build it first with Tools\build_dev.cmd & exit /b 2)
+if not exist "%EXE%" (echo "%EXE%" not found: build it first with Tools\build_dev.cmd & exit /b 2)
 if not exist "%PROJECT%\Logs" mkdir "%PROJECT%\Logs"
 if exist "%PROJECT%\Logs\stats.json" del /q "%PROJECT%\Logs\stats.json"
 echo Running %BUILD% route %ROUTE% for %SECS% s ...

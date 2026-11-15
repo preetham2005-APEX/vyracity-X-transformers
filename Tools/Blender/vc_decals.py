@@ -2,7 +2,8 @@
 VEYRA CITY road decal atlas (master prompt §1.4/E: road wear and grime decals). Original procedural content, no third-party art.
 
 Run headless (numpy only, Blender just saves the PNGs):
-  "/d/New folder/blender.exe" -b --factory-startup -P Tools/Blender/vc_decals.py -- --out <dir>
+  blender.exe -b --factory-startup -P Tools/Blender/vc_decals.py -- --out <dir>
+  (any blender.exe works; the original PC used "/d/New folder/blender.exe")
 
 Writes a 2048 x 2048 atlas, 4 x 4 tiles of 512 px, for URP DBuffer decals (Albedo + Normal + MAOS):
   T_Decal_Road_BaseMap.png   RGB albedo (sRGB), A = coverage

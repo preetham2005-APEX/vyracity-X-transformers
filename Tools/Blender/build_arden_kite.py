@@ -5,7 +5,10 @@ Fictional 2004 compact rear-drive 2+2 coupe. The car is rebuilt from scratch by
 this script, so it can be regenerated and tweaked deterministically:
 
     blender -b --factory-startup --python build_arden_kite.py -- \
-        --out E:/VeyraCity/ArtSource/Vehicles/ArdenKite [--render] [--export] [--verify]
+        --out <project>/ArtSource/Vehicles/ArdenKite [--render] [--export] [--verify]
+
+<project> is $VEYRA_PROJECT, else the Unity project that holds this Tools/Blender folder (E:/VeyraCity on the
+original PC). --out defaults to the folder above and --renders to <project>/Logs/evidence/vehicle.
 
 Conventions (CLAUDE.md section 4, Docs/VEHICLE_ASSET_PIPELINE.md):
   * 1 Blender unit = 1 m. Front of car faces Blender -Y, up is +Z, the car's left is +X.
@@ -34,10 +37,36 @@ HUBS = {
     "RR": Vector((-TRACK_R / 2, Y_AXLE_R, TYRE_R)),
 }
 
+# --- E0.1b paths ---
+# Defaults of --out (VC_OUT) and --renders (VC_RENDERS) in the project VC_PROJECT: $VEYRA_PROJECT, else the Unity
+# project that holds this Tools/Blender folder, else the current folder if it is one (a copy pasted into Blender's
+# text editor has no usable __file__), else E:/VeyraCity, as on the original PC.
+import os
+_vc_file = globals().get("__file__")
+_vc_dirs = []
+if isinstance(_vc_file, str) and _vc_file:
+    _vc_dirs.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_vc_file)))))  # Tools/Blender/x -> project
+try:
+    _vc_dirs.append(os.getcwd())
+except OSError:
+    pass
+VC_PROJECT = os.environ.get("VEYRA_PROJECT", "").strip().strip('"')
+if VC_PROJECT:
+    VC_PROJECT = os.path.abspath(VC_PROJECT).replace("\\", "/")
+else:
+    VC_PROJECT = "E:/VeyraCity"
+    for _vc_dir in _vc_dirs:
+        if os.path.isfile(os.path.join(_vc_dir, "ProjectSettings", "ProjectVersion.txt")):
+            VC_PROJECT = _vc_dir.replace("\\", "/")
+            break
+VC_OUT = VC_PROJECT + "/ArtSource/Vehicles/ArdenKite"
+VC_RENDERS = VC_PROJECT + "/Logs/evidence/vehicle"
+# --- end E0.1b paths ---
+
 def args():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"out": "E:/VeyraCity/ArtSource/Vehicles/ArdenKite", "render": False, "export": False,
-         "verify": False, "renders": "E:/VeyraCity/Logs/evidence/vehicle", "tag": ""}
+    o = {"out": VC_OUT, "render": False, "export": False,
+         "verify": False, "renders": VC_RENDERS, "tag": ""}
     i = 0
     while i < len(a):
         k = a[i].lstrip("-")

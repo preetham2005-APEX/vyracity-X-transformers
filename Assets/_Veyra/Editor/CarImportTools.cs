@@ -26,8 +26,11 @@ namespace VeyraCity.EditorTools
     /// </summary>
     public static class CarImportTools
     {
-        const string ArtRoot = "E:/VeyraCity/ArtSource/Vehicles";
-        const string DownloadRoot = "E:/VeyraCity/ArtSource/Downloads";
+        // E0.1c: the project folder comes from Application.dataPath (<project>/Assets) instead of a fixed E:/VeyraCity.
+        // On the original E: layout both paths are exactly the same strings as before.
+        static string ProjectRoot => Path.GetDirectoryName(Application.dataPath).Replace('\\', '/');
+        static string ArtRoot => ProjectRoot + "/ArtSource/Vehicles";
+        static string DownloadRoot => ProjectRoot + "/ArtSource/Downloads";
         const string AssetRoot = "Assets/_Veyra/Art/Vehicles";
         const string CatalogRoot = "Assets/_Veyra/Data/Vehicles/Catalog";
         const string DbPath = "Assets/_Veyra/Data/GameDatabase.asset";

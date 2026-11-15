@@ -1,5 +1,7 @@
 """Preview render of the vc_trees.py output (LOD0 of each tree, textured, EEVEE).
 "D:/New folder/blender.exe" -b --factory-startup -P Tools/Blender/vc_trees_preview.py -- --root <folder with Assets/> --png <out.png>
+Defaults (the blender.exe above is the original PC's): --root = VEYRA_PROJECT, else the folder that holds this Tools
+folder (E:/VeyraCity on the original PC); --png = Screenshots/trees_preview.png in that folder, even with --root.
 """
 import math
 import os
@@ -14,9 +16,33 @@ def arg(name, default):
     return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else default
 
 
-root = arg("--root", "E:/VeyraCity")
+# --- E0.1b paths ---
+# Default project root for --root (the option still wins): VEYRA_PROJECT if set; else the folder that holds this Tools
+# folder (Tools/Blender -> 2 levels up) if it is a Unity project; else the current folder if it is one (a script pasted
+# into Blender's text editor or an MCP console has no usable __file__); else E:/VeyraCity, the original PC's project.
+# The --png default is that project's Screenshots/trees_preview.png (as before, it does not follow --root).
+import os  # noqa: E402
+VC_PROJECT = os.environ.get("VEYRA_PROJECT", "")
+if VC_PROJECT:
+    VC_PROJECT = os.path.abspath(VC_PROJECT).replace("\\", "/")
+else:
+    _vc_file = globals().get("__file__")
+    _vc_dirs = [os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_vc_file))))] if _vc_file else []
+    try:
+        _vc_dirs.append(os.getcwd())
+    except OSError:
+        pass
+    VC_PROJECT = "E:/VeyraCity"
+    for _vc_dir in _vc_dirs:
+        if os.path.isfile(os.path.join(_vc_dir, "ProjectSettings", "ProjectVersion.txt")):
+            VC_PROJECT = os.path.normpath(_vc_dir).replace("\\", "/")
+            break
+VC_DEFAULT_PNG = os.path.join(VC_PROJECT, "Screenshots", "trees_preview.png").replace("\\", "/")
+# --- end E0.1b paths ---
+
+root = arg("--root", VC_PROJECT)
 LODSHOW = "_LOD" + arg("--lod", "0")
-png = arg("--png", "E:/VeyraCity/Screenshots/trees_preview.png")
+png = arg("--png", VC_DEFAULT_PNG)
 for o in list(bpy.data.objects):
     bpy.data.objects.remove(o, do_unlink=True)
 tex_dir = os.path.join(root, "Assets/_Veyra/Art/Textures/Vegetation")

@@ -1,8 +1,15 @@
-# Auto-mover: moves newly downloaded 3D model zips/glbs from C: Downloads to E:\VeyraCity\ArtSource\Downloads
+# Auto-mover: moves newly downloaded 3D model zips/glbs from C: Downloads to <project>\ArtSource\Downloads (or -Dest),
+# where <project> is $env:VEYRA_PROJECT or else the folder above Tools (E:\VeyraCity on the original PC).
 param(
     [string]$Source = "$env:USERPROFILE\Downloads",
-    [string]$Dest = "E:\VeyraCity\ArtSource\Downloads"
+    [string]$Dest = ""
 )
+# --- E0.1b paths ---
+$projectRoot = $env:VEYRA_PROJECT
+if (-not $projectRoot -and $PSScriptRoot) { $projectRoot = Split-Path -Parent $PSScriptRoot }
+if (-not $projectRoot) { $projectRoot = 'E:\VeyraCity' }
+if (-not $Dest) { $Dest = Join-Path $projectRoot 'ArtSource\Downloads' }
+# --- end E0.1b paths ---
 
 $patterns = @("*.zip", "*.glb", "*.gltf", "*.blend", "*.fbx")
 Write-Host "Scanning $Source for 3D model files..." -ForegroundColor Cyan

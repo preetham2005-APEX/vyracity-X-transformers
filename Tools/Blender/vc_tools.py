@@ -1,6 +1,7 @@
 """VEYRA CITY Blender helpers (playbook card S4). Import in an MCP session or a headless run:
 
-    import sys; sys.path.insert(0, r"E:\\VeyraCity\\Tools\\Blender"); import vc_tools
+    import sys; sys.path.insert(0, r"<project>\\Tools\\Blender"); import vc_tools
+    where <project> is the project folder (E:\\VeyraCity on the original PC)
 
 Export presets (FBX, Blender 5.2), confirmed by the S4 axis round-trip test (Logs/S4/axis_test.txt; CLAUDE.md "Blender -> Unity"):
     VC_Unity_World - mode "world": world locations kept. Blender (x, y, z) -> Unity (x, z, y): +X east -> +X, +Y north -> +Z.

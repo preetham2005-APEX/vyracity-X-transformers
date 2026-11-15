@@ -72,8 +72,28 @@ namespace VeyraCity.Testing
                 var bb = r.bounds;
                 sb.Append($"{r.gameObject.scene.name} | {path} | {r.GetType().Name} | mesh {(mf != null && mf.sharedMesh != null ? mf.sharedMesh.name : "-")} | {string.Join(",", names)} | x {bb.min.x:0}-{bb.max.x:0} y {bb.min.y:0}-{bb.max.y:0} z {bb.min.z:0}-{bb.max.z:0}\n");
             }
-            Directory.CreateDirectory("E:/VeyraCity/Logs/ITER");
-            File.AppendAllText("E:/VeyraCity/Logs/ITER/raydump.txt", sb.ToString());
+            logDir ??= LogDir();
+            Directory.CreateDirectory(logDir);
+            File.AppendAllText(logDir + "/raydump.txt", sb.ToString());
+        }
+
+        static string logDir;
+
+        /// <summary>
+        /// E0.1c: the project's Logs/ITER folder instead of a fixed E:/VeyraCity/Logs/ITER. The project is VEYRA_PROJECT when
+        /// set, else the first folder above the data folder that holds ProjectSettings/ProjectVersion.txt (the Editor, or a
+        /// player in Builds/&lt;name&gt;/), else the player's own folder. On the original E: layout it is the same folder as before.
+        /// </summary>
+        static string LogDir()
+        {
+            string root = Environment.GetEnvironmentVariable("VEYRA_PROJECT");
+            if (string.IsNullOrEmpty(root))
+            {
+                for (string d = Path.GetDirectoryName(Application.dataPath); !string.IsNullOrEmpty(d); d = Path.GetDirectoryName(d))
+                    if (File.Exists(Path.Combine(d, "ProjectSettings", "ProjectVersion.txt"))) { root = d; break; }
+                if (string.IsNullOrEmpty(root)) root = Path.GetDirectoryName(Application.dataPath) ?? ".";
+            }
+            return root.TrimEnd('/', '\\').Replace('\\', '/') + "/Logs/ITER";
         }
     }
 }

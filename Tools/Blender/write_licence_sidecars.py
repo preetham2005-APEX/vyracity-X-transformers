@@ -2,7 +2,10 @@
 Write <download>.licence.json next to every downloaded zip in ArtSource/Downloads from the license.txt that
 Sketchfab ships inside the zip. The sidecar is what the licence gate in process_downloaded_car.py checks.
 
-  python -I Tools/Blender/write_licence_sidecars.py [E:/VeyraCity/ArtSource/Downloads]
+  python -I Tools/Blender/write_licence_sidecars.py [<folder>]
+
+<folder> defaults to <project>/ArtSource/Downloads, where <project> is VEYRA_PROJECT if set, else the folder that holds Tools
+(E:/VeyraCity/ArtSource/Downloads on the original PC).
 
 Zips without a readable licence, with a licence outside the allowed list, or whose name points at another game
 get no sidecar (and are listed as REFUSED), so they can never enter the project.
@@ -13,6 +16,30 @@ import os
 import re
 import sys
 import zipfile
+
+# --- E0.1b paths ---
+# VC_DOWNLOADS (the default folder; a folder given on the command line still wins) = <project>/ArtSource/Downloads.
+# <project> = VEYRA_PROJECT if set; else the folder that holds this Tools folder (Tools/Blender -> 2 levels up) if it is a
+# Unity project; else the current folder if it is one (a script pasted into an MCP console has no usable __file__); else
+# E:/VeyraCity, the original PC's project, as before.
+import os
+_vc_root = os.environ.get("VEYRA_PROJECT", "")
+if _vc_root:
+    _vc_root = os.path.abspath(_vc_root).replace("\\", "/").rstrip("/")
+else:
+    _vc_file = globals().get("__file__")
+    _vc_dirs = [os.path.join(os.path.dirname(os.path.abspath(_vc_file)), "..", "..")] if _vc_file else []
+    try:
+        _vc_dirs.append(os.getcwd())
+    except OSError:
+        pass
+    _vc_root = "E:/VeyraCity"
+    for _vc_dir in _vc_dirs:
+        if os.path.isfile(os.path.join(_vc_dir, "ProjectSettings", "ProjectVersion.txt")):
+            _vc_root = os.path.abspath(_vc_dir).replace("\\", "/").rstrip("/")
+            break
+VC_DOWNLOADS = _vc_root + "/ArtSource/Downloads"
+# --- end E0.1b paths ---
 
 ALLOWED = {"CC-BY-4.0": "CC-BY-4.0", "CC0": "CC0", "CC-BY-SA-4.0": None, "CC-BY-NC-4.0": None, "CC-BY-ND-4.0": None}
 # Real car makers: the CC licence covers the modeller's work, not the maker's trademarks or body design. Such models
@@ -54,7 +81,7 @@ def parse(text):
 
 
 def main():
-    folder = sys.argv[1] if len(sys.argv) > 1 else "E:/VeyraCity/ArtSource/Downloads"
+    folder = sys.argv[1] if len(sys.argv) > 1 else VC_DOWNLOADS
     for z in sorted(glob.glob(os.path.join(folder, "*.zip"))):
         base = os.path.basename(z).lower()
         side = os.path.splitext(z)[0] + ".licence.json"

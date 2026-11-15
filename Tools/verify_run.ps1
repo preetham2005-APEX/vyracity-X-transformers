@@ -1,10 +1,15 @@
 # Card V0: check one autotest run. Prints PASS/FAIL per rule; exit code 1 if any rule fails.
 # Usage: powershell -ExecutionPolicy Bypass -File Tools\verify_run.ps1 [-Stats <stats.json>] [-PlayerLog <player.log>]
+# Defaults: <project>\Logs\stats.json and <project>\Logs\player.log, where <project> is $env:VEYRA_PROJECT or else the folder above Tools.
 # Functional rules apply to every build; performance rules apply to release builds only (development builds are slower by design).
 param(
-    [string]$Stats = "E:\VeyraCity\Logs\stats.json",
-    [string]$PlayerLog = "E:\VeyraCity\Logs\player.log"
+    [string]$Stats = "",
+    [string]$PlayerLog = ""
 )
+$projectRoot = $env:VEYRA_PROJECT
+if (-not $projectRoot) { $projectRoot = Split-Path -Parent $PSScriptRoot }
+if (-not $Stats) { $Stats = Join-Path $projectRoot 'Logs\stats.json' }
+if (-not $PlayerLog) { $PlayerLog = Join-Path $projectRoot 'Logs\player.log' }
 
 $script:fails = 0
 function Rule([string]$name, [bool]$ok, [string]$detail) {

@@ -1,6 +1,6 @@
 """Vegetation kit assignment (foliage/peds session, 2026-11-14).
 
-    python -I Tools/vegetation_kit_assign.py            (from E:/VeyraCity)
+    python -I Tools/vegetation_kit_assign.py            (from the project folder)
 
 Maps every row of the Veyra vegetation placement data (WorldSource/placement/vegetation_D*.csv: the four generic types
 pine_tree_14m, deciduous_tree_10m, bush_2m, palm_tree_12m) onto the original vegetation kit

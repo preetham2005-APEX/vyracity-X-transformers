@@ -91,7 +91,7 @@ The history before the playbook (Phases 0–2 and the full-game pass) is recorde
 **Top 5 risks** (from the audit): road data not drivable as authored; licensing/originality of the downloads; performance and scale (no LODs, oversized meshes, hitches); runtime material architecture; non-idempotent world rebuilds.
 
 ## Open user actions
-- Regenerate the Sketchfab API token (SEC-002) and revoke the old GitHub token (SEC-001).
+- **Urgent:** regenerate the Sketchfab API token (SEC-002). It is public: the project is on GitHub, and its commit `5c50480` still contains the token (found 2026-11-15). Also revoke the old GitHub token (SEC-001).
 - SEC-003: revoke and regenerate the Sketchfab token that was hard-coded in the untracked `Tools/download_fancy_cars.py`. The fallback is removed, and the script now exits without `SKETCHFAB_API_TOKEN`.
 - Decide BUG-066: the 5 CC-BY real-brand rebadges (amend CLAUDE.md or drop them). Approve the quarantine of the 7 non-commercial/Standard car downloads. Decide whether the arcade handling layer may add grip against VEHICLE_HANDLING_SPEC §3 (`Docs/AUDIT_AAA_COMPARISON.md` §5, Phase 0).
 - Approve or decline the Unity CLI update 1.0.0-beta.13 → beta.17.

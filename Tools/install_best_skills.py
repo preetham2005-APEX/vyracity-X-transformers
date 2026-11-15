@@ -13,7 +13,7 @@ Sources (all audited MIT / Apache-2.0 / Unity Official):
 
 Usage:
     python Tools/install_best_skills.py
-    python Tools/install_best_skills.py --dest C:/Users/preet/.claude/skills
+    python Tools/install_best_skills.py --dest <skills folder>    (default: <your home folder>/.claude/skills)
 """
 
 from __future__ import annotations
@@ -23,6 +23,26 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+
+# --- E0.1b paths ---
+# Temp root for the clones: VEYRA_TEMP if set, else /Temp on the project's drive (E:/Temp on the original PC). The project
+# is VEYRA_PROJECT if set; else the folder that holds Tools/, found from this file's location or else the current folder
+# (E:/VeyraCity on the original PC); else E:/VeyraCity as before.
+import os
+_vc_file = globals().get("__file__")
+_vc_root = os.environ.get("VEYRA_PROJECT") or ""
+if not _vc_root:
+    _vc_root = os.path.dirname(os.path.dirname(os.path.abspath(_vc_file))) if _vc_file else ""
+    if not (_vc_root and os.path.isfile(os.path.join(_vc_root, "ProjectSettings", "ProjectVersion.txt"))):
+        try:
+            _vc_root = os.getcwd()
+        except OSError:  # the current folder no longer exists
+            _vc_root = ""
+        if not (_vc_root and os.path.isfile(os.path.join(_vc_root, "ProjectSettings", "ProjectVersion.txt"))):
+            _vc_root = "E:/VeyraCity"
+VC_PROJECT = os.path.abspath(_vc_root).replace("\\", "/")
+VC_TEMP = os.path.abspath(os.environ.get("VEYRA_TEMP") or os.path.splitdrive(VC_PROJECT)[0] + "/Temp").replace("\\", "/")
+# --- end E0.1b paths ---
 
 SKILL_SOURCES = [
     (
@@ -118,7 +138,7 @@ def clone_repo(url: str, dest: Path) -> None:
 
 def install_all(dest_root: Path) -> tuple[int, int]:
     dest_root.mkdir(parents=True, exist_ok=True)
-    temp_base = Path("E:/Temp")
+    temp_base = Path(VC_TEMP)
     temp_base.mkdir(parents=True, exist_ok=True)
 
     cloned: dict[str, Path] = {}

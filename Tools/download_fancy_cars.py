@@ -8,7 +8,28 @@ TOKEN = os.environ.get("SKETCHFAB_API_TOKEN", "")
 if not TOKEN:
     raise SystemExit("Set the SKETCHFAB_API_TOKEN environment variable; never hard-code the token.")
 HEADERS = {"Authorization": f"Token {TOKEN}", "User-Agent": "Mozilla/5.0"}
-TARGET_DIR = r"E:\VeyraCity\ArtSource\Downloads"
+# --- E0.1b paths ---
+# VEYRA_PROJECT overrides the project root. Default: the folder that holds Tools/ (E:\VeyraCity on the original PC).
+import os
+_vc_project = os.environ.get("VEYRA_PROJECT", "")
+if _vc_project:
+    _vc_project = os.path.normpath(_vc_project)
+else:
+    _vc_candidates = []
+    _vc_file = globals().get("__file__")
+    if _vc_file:
+        _vc_candidates.append(os.path.dirname(os.path.dirname(os.path.abspath(_vc_file))))
+    try:
+        _vc_candidates.append(os.getcwd())
+    except OSError:
+        pass
+    _vc_project = r"E:\VeyraCity"
+    for _vc_dir in _vc_candidates:
+        if os.path.isfile(os.path.join(_vc_dir, "ProjectSettings", "ProjectVersion.txt")):
+            _vc_project = os.path.normpath(_vc_dir)
+            break
+TARGET_DIR = os.path.join(_vc_project, "ArtSource", "Downloads")
+# --- end E0.1b paths ---
 
 CARS = [
     ("7ad3dffa9d344c3c978eafcc220cb709", "Lamborghini_Terzo_Millennio_Concept"),

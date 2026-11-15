@@ -2,6 +2,8 @@
 
 Headless:
   "D:/New folder/blender.exe" -b --factory-startup -P Tools/Blender/vc_trees.py -- --out E:/VeyraCity
+  (the original PC's paths; elsewhere use your Blender). --out is optional: by default the project is VEYRA_PROJECT,
+  else the folder that holds this Tools folder.
 
 Writes
   Assets/_Veyra/Art/Models/Vegetation/VC_Tree_{Broadleaf,Pine,Palm,Bush}.fbx   (VC_Unity_Prop preset, base-centre pivot,
@@ -32,7 +34,30 @@ def arg(name, default):
     return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else default
 
 
-ROOT = arg("--out", "E:/VeyraCity")
+# --- E0.1b paths ---
+# Default project root for --out (the option still wins): VEYRA_PROJECT if set; else the folder that holds this Tools
+# folder (Tools/Blender -> 2 levels up) if it is a Unity project; else the current folder if it is one (a script pasted
+# into Blender's text editor or an MCP console has no usable __file__); else E:/VeyraCity, the original PC's project.
+# vc_tree_impostors.py also runs this file's code with __file__ set to this file's path.
+import os  # noqa: E402
+VC_PROJECT = os.environ.get("VEYRA_PROJECT", "")
+if VC_PROJECT:
+    VC_PROJECT = os.path.abspath(VC_PROJECT).replace("\\", "/")
+else:
+    _vc_file = globals().get("__file__")
+    _vc_dirs = [os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_vc_file))))] if _vc_file else []
+    try:
+        _vc_dirs.append(os.getcwd())
+    except OSError:
+        pass
+    VC_PROJECT = "E:/VeyraCity"
+    for _vc_dir in _vc_dirs:
+        if os.path.isfile(os.path.join(_vc_dir, "ProjectSettings", "ProjectVersion.txt")):
+            VC_PROJECT = os.path.normpath(_vc_dir).replace("\\", "/")
+            break
+# --- end E0.1b paths ---
+
+ROOT = arg("--out", VC_PROJECT)
 MODEL_DIR = os.path.join(ROOT, "Assets/_Veyra/Art/Models/Vegetation")
 TEX_DIR = os.path.join(ROOT, "Assets/_Veyra/Art/Textures/Vegetation")
 LOG = os.path.join(ROOT, "Logs/B1/trees.txt")

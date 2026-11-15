@@ -1,7 +1,8 @@
 """Card S4 axis round-trip test: builds VC_AXIS_TEST and exports it with the VC_Unity_Prop and VC_Unity_World presets.
 
 Headless: blender.exe -b --factory-startup -P Tools/Blender/vc_axis_test.py -- --out <Assets/_Veyra/Art/Models/_Test> [--blend <file.blend>]
-MCP:      import sys; sys.path.insert(0, r"E:\\VeyraCity\\Tools\\Blender"); import vc_axis_test; vc_axis_test.build(); vc_axis_test.export(out_dir)
+MCP:      import sys; sys.path.insert(0, r"<project>\\Tools\\Blender"); import vc_axis_test; vc_axis_test.build(); vc_axis_test.export(out_dir)
+          where <project> is the project folder (E:\\VeyraCity on the original PC)
 
 Scene (Blender, Z up, metres):
   VC_AXIS_BOX     empty at the origin with VC_AXIS_BOX_LOD0/1/2: a 10 (x) x 4 (y) x 3 (z) m box, base centre at the origin

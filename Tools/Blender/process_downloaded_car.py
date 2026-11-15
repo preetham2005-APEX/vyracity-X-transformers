@@ -32,9 +32,33 @@ import sys
 import zipfile
 from mathutils import Vector, Matrix
 
-ROOT = "E:/VeyraCity"
+# --- E0.1b paths ---
+# ROOT: $VEYRA_PROJECT, else the Unity project that holds this Tools/Blender folder, else the current folder if it is one
+# (a copy pasted into Blender's text editor has no usable __file__), else E:/VeyraCity. WORK: <temp>/VeyraCity/cars, where
+# <temp> is $VEYRA_TEMP, else Temp on the project's drive. On the original PC: E:/VeyraCity and E:/Temp/VeyraCity/cars.
+import os
+_vc_file = globals().get("__file__")
+_vc_dirs = []
+if isinstance(_vc_file, str) and _vc_file:
+    _vc_dirs.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_vc_file)))))  # Tools/Blender/x -> project
+try:
+    _vc_dirs.append(os.getcwd())
+except OSError:
+    pass
+ROOT = os.environ.get("VEYRA_PROJECT", "").strip().strip('"')
+if ROOT:
+    ROOT = os.path.abspath(ROOT).replace("\\", "/")
+else:
+    ROOT = "E:/VeyraCity"
+    for _vc_dir in _vc_dirs:
+        if os.path.isfile(os.path.join(_vc_dir, "ProjectSettings", "ProjectVersion.txt")):
+            ROOT = _vc_dir.replace("\\", "/")
+            break
 ART = ROOT + "/ArtSource/Vehicles"
-WORK = "E:/Temp/VeyraCity/cars"
+_vc_temp = os.environ.get("VEYRA_TEMP", "").strip().strip('"')
+_vc_temp = os.path.abspath(_vc_temp).replace("\\", "/") if _vc_temp else os.path.splitdrive(ROOT)[0] + "/Temp"
+WORK = _vc_temp + "/VeyraCity/cars"
+# --- end E0.1b paths ---
 ALLOWED_LICENCES = ("CC0", "CC-BY-4.0", "own-work", "purchased-royalty-free")
 FORBIDDEN = ("gta", "grand theft", "liberty city", "rockstar", "cyberpunk", "night city", "cdpr", "forza", "need for speed",
              "nfs", "asphalt", "gran turismo", "burnout", "midnight club")

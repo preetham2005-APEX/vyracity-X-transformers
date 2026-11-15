@@ -50,8 +50,11 @@ for md in ["C:\\Users", "C:\\Program Files", "C:\\Program Files (x86)", "C:\\Pro
         sz = get_dir_size_fast(md)
         print(f"  {md:25s}: {to_gb(sz):6.2f} GB", flush=True)
 
-# 3. User Home Folders (C:\Users\preet)
-user_home = "C:\\Users\\preet"
+# 3. User Home Folders (the current user's home: USERPROFILE, else ~; C:\Users\<name>)
+# --- E0.1b paths ---
+import os
+user_home = os.path.normpath(os.environ.get("USERPROFILE") or os.path.expanduser("~"))
+# --- end E0.1b paths ---
 print(f"\n--- 3. User Folders ({user_home}) ---", flush=True)
 items = []
 try:

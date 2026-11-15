@@ -5,8 +5,11 @@ Re-runnable: identical files are skipped; a destination that differs from the so
 error unless --update is given (then it is overwritten and reported).
 
 Usage:
-    python -I Tools/World/import_veyra_data.py [--src <VEYRA_CITY_WORLD_DESIGN>] [--project <E:/VeyraCity>]
+    python -I Tools/World/import_veyra_data.py [--src <VEYRA_CITY_WORLD_DESIGN>] [--project <project folder>]
                                               [--update] [--check]
+    --src     default: <VEYRA_DESIGN_REPO>/VEYRA_CITY_WORLD_DESIGN, where VEYRA_DESIGN_REPO defaults to the folder
+              PROJECT BANGERRR next to the project folder (E:/PROJECT BANGERRR on the original PC).
+    --project default: VEYRA_PROJECT if set, else the folder that holds Tools/ (E:/VeyraCity on the original PC).
     --check   verify only (no copying); exit 1 if anything is missing or differs.
 
 Writes Logs/S3/import_manifest.csv (dest, source, bytes, sha256, action).
@@ -19,8 +22,27 @@ import os
 import shutil
 import sys
 
-DEFAULT_SRC = r"E:\PROJECT BANGERRR\VEYRA_CITY_WORLD_DESIGN"
-DEFAULT_PROJECT = r"E:\VeyraCity"
+# --- E0.1b paths ---
+# DEFAULT_PROJECT: VEYRA_PROJECT if set; else the folder that holds Tools/, found from this file's location or else the
+# current folder (E:\VeyraCity on the original PC); else E:\VeyraCity as before.
+# DEFAULT_SRC: <VEYRA_DESIGN_REPO>\VEYRA_CITY_WORLD_DESIGN; VEYRA_DESIGN_REPO defaults to PROJECT BANGERRR next to the
+# project folder (E:\PROJECT BANGERRR on the original PC).
+import os
+_vc_file = globals().get("__file__")
+_vc_root = os.environ.get("VEYRA_PROJECT") or ""
+if not _vc_root:
+    _vc_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_vc_file)))) if _vc_file else ""
+    if not (_vc_root and os.path.isfile(os.path.join(_vc_root, "ProjectSettings", "ProjectVersion.txt"))):
+        try:
+            _vc_root = os.getcwd()
+        except OSError:  # the current folder no longer exists
+            _vc_root = ""
+        if not (_vc_root and os.path.isfile(os.path.join(_vc_root, "ProjectSettings", "ProjectVersion.txt"))):
+            _vc_root = r"E:\VeyraCity"
+DEFAULT_PROJECT = os.path.abspath(_vc_root)
+VC_DESIGN_REPO = os.path.abspath(os.environ.get("VEYRA_DESIGN_REPO") or os.path.join(os.path.dirname(DEFAULT_PROJECT), "PROJECT BANGERRR"))
+DEFAULT_SRC = os.path.join(VC_DESIGN_REPO, "VEYRA_CITY_WORLD_DESIGN")
+# --- end E0.1b paths ---
 
 # (source glob relative to the package, destination folder relative to the project, keep_subpath)
 RULES = [

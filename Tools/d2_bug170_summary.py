@@ -1,7 +1,26 @@
 """D2 / BUG-170: summary table of the release route runs in Logs/D2_BUG170 (stats.json + [IterCost] line per run)."""
 import json, os, re, sys
 
-out = sys.argv[1] if len(sys.argv) > 1 else 'E:/VeyraCity/Logs/D2_BUG170'
+# --- E0.1b paths ---
+# Default run folder (a folder given on the command line still wins): <project>/Logs/D2_BUG170. The project is
+# VEYRA_PROJECT if set; else the folder that holds Tools/, found from this file's location or else the current folder
+# (E:/VeyraCity on the original PC); else E:/VeyraCity as before.
+import os
+_vc_file = globals().get('__file__')
+_vc_root = os.environ.get('VEYRA_PROJECT') or ''
+if not _vc_root:
+    _vc_root = os.path.dirname(os.path.dirname(os.path.abspath(_vc_file))) if _vc_file else ''
+    if not (_vc_root and os.path.isfile(os.path.join(_vc_root, 'ProjectSettings', 'ProjectVersion.txt'))):
+        try:
+            _vc_root = os.getcwd()
+        except OSError:  # the current folder no longer exists
+            _vc_root = ''
+        if not (_vc_root and os.path.isfile(os.path.join(_vc_root, 'ProjectSettings', 'ProjectVersion.txt'))):
+            _vc_root = 'E:/VeyraCity'
+VC_PROJECT = os.path.abspath(_vc_root).replace('\\', '/')
+VC_DEFAULT_OUT = VC_PROJECT + '/Logs/D2_BUG170'
+# --- end E0.1b paths ---
+out = sys.argv[1] if len(sys.argv) > 1 else VC_DEFAULT_OUT
 WANT = ['RoadWear', 'Streamer.CellLoaded callbacks', 'CarProbe', 'Pedestrians', 'ParkedCars', 'Traffic', 'TrafficPhysics']
 rows = []
 for d in sorted(os.listdir(out)):

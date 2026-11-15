@@ -1,6 +1,7 @@
 """
 Automated Sketchfab 3D Model Batch Downloader for VEYRA CITY.
-Downloads all cars and map models from DOWNLOAD_LIST.md directly into E:\VeyraCity\ArtSource\Downloads\
+Downloads all cars and map models from DOWNLOAD_LIST.md directly into <project>/ArtSource/Downloads/
+(<project> = VEYRA_PROJECT if set, else the folder that holds Tools/; E:/VeyraCity on the original PC)
 using the official Sketchfab API.
 """
 import os
@@ -9,7 +10,28 @@ import json
 import urllib.request
 import urllib.error
 
-DEST_DIR = r"E:\VeyraCity\ArtSource\Downloads"
+# --- E0.1b paths ---
+# VEYRA_PROJECT overrides the project root. Default: the folder that holds Tools/ (E:\VeyraCity on the original PC).
+import os
+_vc_project = os.environ.get("VEYRA_PROJECT", "")
+if _vc_project:
+    _vc_project = os.path.normpath(_vc_project)
+else:
+    _vc_candidates = []
+    _vc_file = globals().get("__file__")
+    if _vc_file:
+        _vc_candidates.append(os.path.dirname(os.path.dirname(os.path.abspath(_vc_file))))
+    try:
+        _vc_candidates.append(os.getcwd())
+    except OSError:
+        pass
+    _vc_project = r"E:\VeyraCity"
+    for _vc_dir in _vc_candidates:
+        if os.path.isfile(os.path.join(_vc_dir, "ProjectSettings", "ProjectVersion.txt")):
+            _vc_project = os.path.normpath(_vc_dir)
+            break
+DEST_DIR = os.path.join(_vc_project, "ArtSource", "Downloads")
+# --- end E0.1b paths ---
 
 MODELS = [
     {"id": "6695e98d6d534d90a23993289ee4ecbf", "name": "GtaLC_2001_FULL_MAP"},
