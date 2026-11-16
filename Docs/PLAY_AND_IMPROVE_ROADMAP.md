@@ -13,7 +13,7 @@ Each step is small and ends with a **Done when** check. Do them in order; don't 
 | Unity package cache / Asset Store cache | `D:\Unity\Cache\upm` / `D:\Unity\Cache\AssetStore` | `UPM_CACHE_ROOT` / `ASSETSTORE_CACHE_PATH` (from the next Unity start) |
 | Blender 5.2.4 LTS (portable; its settings stay in its `portable` folder) | `D:\Blender\blender-5.2.4-windows-x64` | `VEYRA_BLENDER` |
 | Temp files of the project's tools | `D:\Temp` | `veyra_paths.cmd` (`\Temp` on the project's drive) |
-| Unity Hub's unneeded 6000.6.9f1 downloads (5.1 GB) | `D:\Temp\UnityHub-6.9f1-downloads` | delete it unless you want 6.9f1 |
+| Unity Hub's unneeded 6000.6.9f1 downloads (5.1 GB) | moved to the Recycle Bin (2026-11-16) | empty the Recycle Bin to free the space |
 
 What is still on C:, and why:
 - **Unity Hub 4.0.0 and Unity CLI 1.0.0** (0.2 GB): Microsoft Store-style apps in `C:\Program Files\WindowsApps`. If you
@@ -248,7 +248,17 @@ Play `D:\VeyraCity\Builds\DevMono\VeyraCity.exe`. For the best frame rate, later
 D:\VeyraCity\Tools\build_release.cmd
 ```
 
-*Done when:* the console prints `BUILD OK`. The first build compiles shaders and can take 10+ minutes.
+*Done when:* the console prints `BUILD OK`.
+
+✅ **Done 2026-11-16:** `BUILD OK`, `Builds\DevMono\VeyraCity.exe`, 3.2 GB, 0 errors. The **first** build took
+**3 h 38 min**, almost all of it compiling about 5,300 shader variants (URP Lit alone has 2,880; the laptop managed
+about 20 a minute on the charger and 7 on battery). They are cached in `Library`, so later builds take minutes. For
+builds: plug the charger in, set Windows to Best performance, keep the lid open.
+- The build's 7 warnings are all in existing content, none from the setup changes: the 2 obsolete-API calls and
+  `AIRacerDriver.cs:20` (all fixed in E0.5), the Arden Kite's 3 collision hulls with more than 256 faces (E0.6), and a
+  Unity notice about pre-baked collision on 6,882 meshes (E0.7).
+- Each build re-saves `Assets/_Veyra/Scenes/VeyraCity_Boot.unity` (and Unity may touch `ProjectSettings/*`); don't
+  commit those unless the team agrees. `git checkout -- <file>` undoes one.
 
 **Controls**
 
@@ -277,6 +287,13 @@ D:\VeyraCity\Tools\run_autotest.cmd R_SMOKE 60 DevMono -quality PC_Medium
 ```bash
 powershell -ExecutionPolicy Bypass -File D:\VeyraCity\Tools\verify_run.ps1
 ```
+
+✅ **D1 done 2026-11-16 (DevMono, commit `73f44c1`, 1920×1080, PC_Medium): RESULT PASS.** Route complete (2/2
+segments, 951 m at 60 km/h), 0 exceptions, 0 errors, 0 falls, 0 invisible walls, no pink or missing materials
+(64,290 renderers). Performance (information only for Development builds): **average 90.5 FPS**, 1% low 45 FPS,
+p99 22.2 ms, worst frame 54 ms, 2 hitches over 50 ms during cell streaming; GPU p95 10.4 ms, CPU main thread
+p95 9.0 ms. Graphics memory rose to **4,429 MB, more than the RTX 3050's 4 GB** (see E0.4). Saved in
+`Logs\MyBaseline\verify_R_SMOKE_DevMono_2026-11-16.txt` and `stats_R_SMOKE_DevMono_2026-11-16.json`.
 
 **D2.** Repeat with `R_BRIDGES` and `R_DOWNTOWN_NIGHT`. Save the three `verify` outputs in `Logs\MyBaseline\`.
 **D3.** In the Editor run **Veyra › Review › Capture All Cameras Now**. Keep the contact sheet.
@@ -358,10 +375,23 @@ Use the same loop for **every** step (this is the project's own rule in `CLAUDE.
 - **E0.3** Decide **BUG-066**: `CLAUDE.md` says real-brand cars are never used, but 5 rebadged real-brand cars (Aston Martin,
   Chevrolet, Ferrari, Koenigsegg, Rolls-Royce downloads) are in the roster. Simplest: remove them from the catalogue.
 - **E0.4** Laptop graphics tier: make sure the in-game Medium/Low setting really fits 4 GB VRAM at 1080p (check
-  `memory_mb.gfx` in `stats.json`).
-- **E0.5** Remove the 2 compiler warnings found in C1: `Assets/_Veyra/AI/RooftopDetails.cs:139` calls
-  `FindObjectsByType` with a `FindObjectsSortMode`, which Unity 6.6 marks obsolete. Use the overload without it.
-  *Done when:* a recompile shows 0 warnings (the project rule is "no new warnings").
+  `memory_mb.gfx` in `stats.json`). First measurement (D1, 2026-11-16): **PC_Medium at 1080p uses 4,311–4,429 MB of
+  graphics memory**, above the 4 GB on this laptop, so part of it spills into shared system memory. Next: run D1 again
+  with `-quality PC_Low` and compare `gfx`, FPS and hitches.
+- **E0.5 ✅ Done 2026-11-16** (commit `0dec415` on `setup/portable-paths`): the compiler warnings are fixed.
+  `Assets/_Veyra/AI/RooftopDetails.cs:139` now calls `FindObjectsByType` without the `FindObjectsSortMode` that Unity
+  6.6 marks obsolete, and `AIRacerDriver.Me` is `[NonSerialized]` (it is a run-time link to the racer, assigned in
+  code and compared by identity; making `RaceParticipant` `[Serializable]` instead would have turned it into a copy).
+  A batch-mode Unity compile now reports **0 errors and 0 warnings** (before: 4 CS0618 lines and UAC1001).
+- **E0.6** The 3 build warnings "Couldn't create a Convex Mesh … within the maximum polygons limit (256)" are the Arden
+  Kite's collision hulls `UCX_Body_01/02/03`, made by `Tools/Blender/build_arden_kite.py` (lines 1010–1012,
+  `hull_from_points`) without a face limit. Unity uses a partial hull, so the car still collides, just less exactly.
+  Fix: cap those hulls at 250 faces as `process_downloaded_car.py` already does, rebuild the car in Blender, re-import
+  it, and re-check its handling. It changes the team's main car model, so agree it with them first.
+- **E0.7** The build notice "Pre-baked collision is disabled on 6,882 meshes" is about future Unity versions: today
+  Unity still pre-bakes them automatically, so nothing is broken. Keeping that later means turning on pre-baked
+  collision in the import settings of those models (Window → Analysis → Project Auditor → Game Objects lists them),
+  a change to thousands of shared files: a team decision.
 
 ### E1 — Make it smooth (biggest player-visible problem)
 - **E1.1** BUG-170 / BUG-112: frame hitches on cell load. Time-slice the `CellStreamer.CellLoaded` subscribers that are
