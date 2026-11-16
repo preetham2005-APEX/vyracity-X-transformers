@@ -17,7 +17,9 @@ namespace VeyraCity.AI
     {
         public VehicleController Vehicle;
         public RaceSession Session;
-        public RaceParticipant Me;
+        // Assigned at run time (Me = me) and compared by identity, so it is a live reference that is never saved;
+        // [NonSerialized] also silences UAC1001 (RaceParticipant is not [Serializable]) (E0.5).
+        [System.NonSerialized] public RaceParticipant Me;
         public NitroSystem Nitro;
         [Range(0.8f, 1.05f)] public float Skill = 0.94f;
         [Tooltip("Personal variation so the field spreads out")] public float Aggression = 0.5f;

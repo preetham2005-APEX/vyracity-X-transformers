@@ -134,9 +134,10 @@ namespace VeyraCity.AI
             {
                 rescan = false;
                 passes++;
-                // FindObjectsSortMode.None: the InstanceID sort over a whole city of colliders is pure cost here, and
-                // the roof set does not depend on the order (dedupe is by name and position)
-                var boxes = FindObjectsByType<BoxCollider>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                // No sort: an InstanceID sort over a whole city of colliders is pure cost here, and the roof set does
+                // not depend on the order (dedupe is by name and position). Unity 6.6 deprecated FindObjectsSortMode,
+                // so this uses the overload without it (E0.5).
+                var boxes = FindObjectsByType<BoxCollider>(FindObjectsInactive.Exclude);
                 colliders = boxes.Length;
                 for (int i = 0; i < boxes.Length; i++)
                 {
