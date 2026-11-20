@@ -12,6 +12,15 @@ namespace VeyraCity.EditorTools
     {
         const string VehicleArt = "Assets/_Veyra/Art/Vehicles/";
 
+        /// <summary>
+        /// Rigged vehicle models (transformers such as Kestrel, card TF1) opt in to animation by putting this tag in their
+        /// importer's userData (their import tool sets it); every other vehicle model imports without animation.
+        /// </summary>
+        public const string AnimatedTag = "veyra:animated";
+
+        public static bool IsAnimated(AssetImporter importer) =>
+            importer != null && !string.IsNullOrEmpty(importer.userData) && importer.userData.Contains(AnimatedTag);
+
         void OnPreprocessModel()
         {
             if (!assetPath.StartsWith(VehicleArt)) return;
@@ -20,8 +29,11 @@ namespace VeyraCity.EditorTools
             importer.useFileScale = true;
             importer.importCameras = false;
             importer.importLights = false;
-            importer.importAnimation = false;
-            importer.animationType = ModelImporterAnimationType.None;
+            if (!IsAnimated(importer))
+            {
+                importer.importAnimation = false;
+                importer.animationType = ModelImporterAnimationType.None;
+            }
             importer.importBlendShapes = false;
             importer.meshCompression = ModelImporterMeshCompression.Off;
             // Read/Write is left to the importing tool: drivable cars keep readable meshes for runtime dents

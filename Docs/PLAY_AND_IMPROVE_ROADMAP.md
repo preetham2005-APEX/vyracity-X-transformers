@@ -434,7 +434,79 @@ Use the same loop for **every** step (this is the project's own rule in `CLAUDE.
 
 ---
 
-## 9. Where to read more in this repo
+## 9. Your assignment: Kestrel, the Arden Kite's transformer (card TF1)
+
+- **TF1 ✅ Done 2026-11-20** on the branch `feature/kestrel-transformer` (not pushed). Blockout quality: the model, the
+  skeleton and the transformation work and are checked; the look is a first pass (see "Still to do").
+
+**What it is.** Kestrel is an original robot mode for the team's own car, the Arden Kite: a 5 m "sleek street racer"
+with the car's paint and headlights on its chest and shoulders and cyan neon accents. It is made of the car's own
+panels, so in car mode it *is* the Arden Kite:
+
+| Car part | Robot part |
+|---|---|
+| Hood | chest plate |
+| Nose with the headlights and front indicators | upper chest |
+| Front fenders with the front wheels | shoulders |
+| Doors with the mirrors | forearm shields |
+| Side skirts | thigh plates |
+| Roof with the glass | back plate |
+| Rear half (quarter panels, boot, tail, tail lights, rear wheels) | lower legs |
+| Underbody and interior | shrink away (car only) |
+| (new) | frame, helmet head with a cyan visor, hands, feet, neon strips: they grow in |
+
+It has a 31-bone skeleton (hips, spine, chest, neck, head, arms, hands, legs, feet), ready for walk and idle animations
+later, and one animation, `Kestrel_CarToRobot`: 72 frames at 24 fps (3 s). Played backwards it is robot → car.
+
+| File | What it is |
+|---|---|
+| `Tools/Blender/build_kestrel.py` | builds everything from `ArtSource/Vehicles/ArdenKite/ArdenKite_Stock.blend`; same result every run |
+| `ArtSource/Vehicles/Kestrel/Kestrel.blend` | the Blender file (open it to look at the rig and the animation) |
+| `ArtSource/Vehicles/Kestrel/export/` | `Kestrel.fbx` for Unity and `Kestrel_carmode_reference.txt` (where each car part must be) |
+| `ArtSource/Vehicles/Kestrel/build_report.json` | the build's own measurements |
+| `Assets/_Veyra/Art/Vehicles/Kestrel/` | the model in Unity and its 4 robot materials (`Materials/`) |
+| `Assets/_Veyra/Editor/KestrelImport.cs` | the Unity menu **Veyra → Vehicles → Import Kestrel (Transformer)** |
+| `Screenshots/2026-11-20_TF1_Kestrel/` | Blender renders, `kestrel_transform.mp4` (the transformation) and Unity renders |
+
+**Rebuild it** after changing the script (about 2 minutes with the renders; Command Prompt in `D:\VeyraCity`):
+
+    "%VEYRA_BLENDER%" -b --factory-startup --python Tools\Blender\build_kestrel.py -- --render --video --export
+
+Then in Unity: **Veyra → Vehicles → Import Kestrel (Transformer)**. It copies the new export in, sets the import
+(animation on, the Arden Kite's own materials on the car parts), checks it and renders car and robot mode. With Unity
+closed, the same from a Command Prompt:
+
+    "%VEYRA_UNITY%" -batchmode -projectPath D:\VeyraCity -executeMethod VeyraCity.EditorTools.KestrelImport.Run -logFile Logs\TF1\unity_import.log
+
+*Done when:* `Logs\TF1\kestrel_unity_check.txt` ends with `RESULT: PASS` (exit code 0).
+
+**Checked on 2026-11-20**
+- Blender (`build_report.json`): car mode = the Arden Kite within 0.007 mm; robot 4.999 m tall; bone scale 1.0 in every
+  frame; the FBX's hide/show curves are right (19 robot parts hidden → shown, 3 car-only parts shown → hidden).
+- Unity (`Logs/TF1/kestrel_unity_check.txt`: RESULT: PASS): take `Kestrel_CarToRobot`, 2.958 s at 24 fps; car mode:
+  38/38 car parts where they are on the Arden Kite, worst 0.0 mm, all 19 robot parts hidden; robot mode: the 3 car-only
+  parts hidden, 4.999 m tall, 3.447 m wide, facing +Z; every part uses a URP project material (13 of the Arden Kite,
+  4 of Kestrel); 0 compile errors, 0 warnings, 0 discarded polygons. A second run changes no file.
+
+**One shared file changed (tell the team).** `Assets/_Veyra/Editor/CollisionPrefixPostprocessor.cs` turned animation
+off for every model under `Art/Vehicles`. That is right for the cars, but it also threw away Kestrel's transformation.
+Now a model whose import settings carry the tag `veyra:animated` (Kestrel's import tool sets it) keeps its animation;
+every other car imports exactly as before, and none of them is re-imported.
+
+**Still to do (suggested next cards)**
+- **TF2 — Transform in the game** (with the team; it touches their vehicle code): a Transform button that swaps the
+  drivable Arden Kite for Kestrel at the same spot, plays `Kestrel_CarToRobot`, and swaps back by playing it
+  backwards. Needs an Animator Controller, the swap in Gameplay code (VehiclePhysics must not reference Input or UI)
+  and a sound. *Done when:* in a Dev build you can transform and drive off again with no hitch > 50 ms.
+- **TF3 — Make it look good**: today the chest is the flat hood, the legs are wide "boots" made of the car's rear half
+  and the head is simple. Slimmer limbs, chest detail, real hands; check it at night in Neon Mile.
+- **TF4 — LODs and collision** (a `CLAUDE.md` rule): LOD1 (~40 %) and LOD2 (~10 %) for the robot parts and `UCX_`
+  hulls for robot mode. Today it has 177,292 triangles, the car's own LOD0 included.
+- **TF5 — Walk and idle animations** on the existing skeleton.
+
+---
+
+## 10. Where to read more in this repo
 
 - `Docs/PROJECT_STATUS.md` — what is done, measured and blocked.
 - `Docs/BUG_TRACKER.md` — every open bug with repro steps.

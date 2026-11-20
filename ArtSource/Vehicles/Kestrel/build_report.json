@@ -1,0 +1,232 @@
+{
+ "parts": 41,
+ "groups": {
+  "Back": [
+   "Glass",
+   "Panel_Roof"
+  ],
+  "CarOnly": [
+   "Interior",
+   "Panel_Core",
+   "Underbody"
+  ],
+  "Forearm.L": [
+   "Mirror_L",
+   "Panel_Door_L"
+  ],
+  "Forearm.R": [
+   "Mirror_R",
+   "Panel_Door_R"
+  ],
+  "Hood": [
+   "Panel_Hood"
+  ],
+  "Nose": [
+   "Indicator_L_Front",
+   "Indicator_R_Front",
+   "Lights_Head",
+   "Panel_Nose"
+  ],
+  "Shin.L": [
+   "Caliper_RL",
+   "Indicator_L_Rear",
+   "Lights_Brake_L",
+   "Lights_Reverse_L",
+   "Lights_Tail_L",
+   "Panel_Boot_L",
+   "Panel_Quarter_L",
+   "Panel_Tail_L",
+   "Wheel_RL"
+  ],
+  "Shin.R": [
+   "Caliper_RR",
+   "Exhaust_Tip",
+   "Indicator_R_Rear",
+   "Lights_Brake_R",
+   "Lights_Reverse_R",
+   "Lights_Tail_R",
+   "Panel_Boot_R",
+   "Panel_Quarter_R",
+   "Panel_Tail_R",
+   "Wheel_RR"
+  ],
+  "Shoulder.L": [
+   "Caliper_FL",
+   "Panel_Fender_L",
+   "Wheel_FL"
+  ],
+  "Shoulder.R": [
+   "Caliper_FR",
+   "Panel_Fender_R",
+   "Wheel_FR"
+  ],
+  "Thigh.L": [
+   "Panel_Skirt_L"
+  ],
+  "Thigh.R": [
+   "Panel_Skirt_R"
+  ]
+ },
+ "faces": {
+  "Panel_Boot_L": 582,
+  "Panel_Boot_R": 582,
+  "Panel_Core": 6205,
+  "Panel_Door_L": 2287,
+  "Panel_Door_R": 2287,
+  "Panel_Fender_L": 2212,
+  "Panel_Fender_R": 2212,
+  "Panel_Hood": 3109,
+  "Panel_Nose": 3926,
+  "Panel_Quarter_L": 2782,
+  "Panel_Quarter_R": 2781,
+  "Panel_Roof": 7957,
+  "Panel_Skirt_L": 1473,
+  "Panel_Skirt_R": 1474,
+  "Panel_Tail_L": 2812,
+  "Panel_Tail_R": 2808
+ },
+ "car_mode_max_matrix_error": 7e-06,
+ "car_mode_worst_part": "Panel_Skirt_L",
+ "car_mode_robot_parts_max_scale": 0.001,
+ "robot_bbox_min": [
+  -1.723,
+  -0.681,
+  -0.03
+ ],
+ "robot_bbox_max": [
+  1.723,
+  0.845,
+  4.969
+ ],
+ "robot_height_m": 4.999,
+ "robot_mode_caronly_max_scale": 0.001,
+ "max_bone_scale_any_frame": 1.0,
+ "bones": 31,
+ "triangles": 177292,
+ "action": "Kestrel_CarToRobot",
+ "frames": [
+  1,
+  72,
+  24
+ ],
+ "blend": "D:\\VeyraCity\\ArtSource\\Vehicles\\Kestrel\\Kestrel.blend",
+ "renders": [
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_car_front34.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_transform_f01.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_transform_f14.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_transform_f26.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_transform_f38.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_transform_f50.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_transform_f62.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_transform_f72.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_robot_front34.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_robot_front.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_robot_side.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_robot_back34.png",
+  "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_robot_head.png"
+ ],
+ "video": "D:/VeyraCity/Screenshots/2026-11-20_TF1_Kestrel\\kestrel_transform.mp4",
+ "fbx": "D:\\VeyraCity\\ArtSource\\Vehicles\\Kestrel\\export\\Kestrel.fbx",
+ "fbx_args": {
+  "use_selection": true,
+  "global_scale": 1.0,
+  "apply_unit_scale": true,
+  "apply_scale_options": "FBX_SCALE_UNITS",
+  "bake_space_transform": false,
+  "object_types": [
+   "ARMATURE",
+   "EMPTY",
+   "MESH"
+  ],
+  "mesh_smooth_type": "FACE",
+  "use_mesh_modifiers": true,
+  "add_leaf_bones": false,
+  "path_mode": "AUTO",
+  "embed_textures": false,
+  "bake_anim": true,
+  "axis_forward": "-Z",
+  "axis_up": "Y",
+  "bake_anim_use_all_bones": true,
+  "bake_anim_use_nla_strips": false,
+  "bake_anim_use_all_actions": false,
+  "bake_anim_force_startend_keying": true,
+  "bake_anim_step": 1.0,
+  "bake_anim_simplify_factor": 0.0,
+  "primary_bone_axis": "Y",
+  "secondary_bone_axis": "X",
+  "armature_nodetype": "NULL"
+ },
+ "fbx_check": {
+  "armatures": 1,
+  "meshes": 60,
+  "bones": 31,
+  "action": "Kestrel_Rig|Kestrel_CarToRobot",
+  "action_frames": [
+   2.0,
+   73.0
+  ],
+  "car_mode_size_xyz_car_parts": [
+   1.998,
+   4.47,
+   1.308
+  ],
+  "robot_mode_size_xyz": [
+   3.447,
+   1.526,
+   4.999
+  ],
+  "car_mode_drift_m_worst": [
+   [
+    0.1056,
+    "Panel_Door_R"
+   ],
+   [
+    0.1056,
+    "Panel_Door_L"
+   ],
+   [
+    0.1056,
+    "Mirror_R"
+   ],
+   [
+    0.1056,
+    "Mirror_L"
+   ],
+   [
+    0.0968,
+    "Wheel_FR"
+   ],
+   [
+    0.0968,
+    "Wheel_FL"
+   ]
+  ],
+  "car_mode_bone_root_error_m_worst": [
+   [
+    0.1496,
+    "Head"
+   ],
+   [
+    0.1056,
+    "Hand.R"
+   ],
+   [
+    0.1056,
+    "Hand.L"
+   ],
+   [
+    0.1056,
+    "Forearm.R"
+   ]
+  ],
+  "scale_curves": {
+   "robot_parts": 19,
+   "robot_parts_hidden_then_shown": true,
+   "car_only_parts": 3,
+   "car_only_shown_then_hidden": true,
+   "keys_per_curve": [
+    72
+   ]
+  }
+ }
+}
