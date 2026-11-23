@@ -35,7 +35,7 @@ namespace VeyraCity.Input
         public float Brake => brakeOut;
 
         public event Action CameraCyclePressed, ResetPressed, PausePressed;
-        /// <summary>The transformation toggle was pressed (keyboard X, gamepad D-pad up). For prompts and audio;
+        /// <summary>The transformation toggle was pressed (keyboard X, gamepad D-pad down). For prompts and audio;
         /// the combat system reads the toggle through <see cref="ReadCombatIntent"/>.</summary>
         public event Action TransformPressed;
         public event Action TelemetryPressed, NextVehiclePressed, ToggleAssistsPressed, RecordTelemetryPressed;

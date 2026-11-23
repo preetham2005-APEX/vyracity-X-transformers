@@ -466,7 +466,7 @@ namespace VeyraCity.Input
         {
           ""name"": """",
           ""id"": ""4d538a38-973e-57ea-b08a-39948708b262"",
-          ""path"": ""<Gamepad>/dpad/up"",
+          ""path"": ""<Gamepad>/dpad/down"",
           ""interactions"": """",
           ""processors"": """",
           ""groups"": ""Gamepad"",

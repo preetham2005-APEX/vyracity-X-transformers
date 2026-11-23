@@ -512,11 +512,12 @@ Branch `feature/vehicle-combat` (from `feature/kestrel-transformer`, not pushed)
 **assault form** at any time while driving and fire a **laser** at traffic, cars and the world. It is a car-with-turret
 form; the full robot (Kestrel) stays a separate card (TF2).
 
-**Controls** (no existing binding moved; checked by `InputBindingTests`)
+**Controls** (no existing binding moved, and none of the buttons the game reads directly: Enter / D-pad Up start an
+event at a marker; checked by `InputBindingTests`. Also listed on the in-game Controls screen)
 
 | Action | Keyboard / mouse | Gamepad |
 |---|---|---|
-| Transform (toggle) | X | D-pad up |
+| Transform (toggle) | X | D-pad down |
 | Fire (hold) | F or left mouse button | X / Square (West) |
 
 **How it works**

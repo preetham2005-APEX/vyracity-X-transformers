@@ -9,7 +9,8 @@ namespace VeyraCity.Tests
 {
     /// <summary>
     /// The default control map (<see cref="VeyraControlsJson"/>): the combat actions exist with keyboard, mouse and
-    /// gamepad bindings, every driving action works on both devices, no two actions share a control, ids are unique
+    /// gamepad bindings, every driving action works on both devices, no two actions share a control (nor take the
+    /// interact button GameFlow reads directly: Enter / D-pad Up), ids are unique
     /// and fixed (saved rebinding overrides refer to them), and the keyboard scheme takes an optional mouse.
     /// </summary>
     public class InputBindingTests
@@ -29,7 +30,7 @@ namespace VeyraCity.Tests
             var fire = map.FindAction("FireWeapon", true);
             Assert.AreEqual(InputActionType.Button, transform.type);
             Assert.AreEqual(InputActionType.Button, fire.type);
-            CollectionAssert.AreEquivalent(new[] { "<Keyboard>/x", "<Gamepad>/dpad/up" }, Paths(transform));
+            CollectionAssert.AreEquivalent(new[] { "<Keyboard>/x", "<Gamepad>/dpad/down" }, Paths(transform));
             CollectionAssert.AreEquivalent(new[] { "<Keyboard>/f", "<Mouse>/leftButton", "<Gamepad>/buttonWest" }, Paths(fire));
         }
 
@@ -46,7 +47,13 @@ namespace VeyraCity.Tests
         [Test]
         public void NoTwoActions_ShareAControl()
         {
-            var owner = new Dictionary<string, string>();
+            // Read directly by GameFlow.InteractPressed to start an event at a marker while driving.
+            var owner = new Dictionary<string, string>
+            {
+                { "<Keyboard>/enter", "GameFlow interact" },
+                { "<Keyboard>/numpadEnter", "GameFlow interact" },
+                { "<Gamepad>/dpad/up", "GameFlow interact" },
+            };
             foreach (var map in asset.actionMaps)
                 foreach (var b in map.bindings)
                 {

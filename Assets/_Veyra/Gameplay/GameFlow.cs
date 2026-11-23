@@ -1150,7 +1150,7 @@ namespace VeyraCity.Gameplay
             player.gameObject.AddComponent<NitroBurstFX>().Bind(player, playerNitro, chaseCamera);   // perfect/overdrive nitro burst
             var detailFx = player.gameObject.AddComponent<CarDetailFX>();
             detailFx.Bind(player, playerNitro);   // glowing brake discs, nitro / brake light streaks
-            // CB 2.3: assault form (X / D-pad up) and laser weapon (F / left mouse / gamepad X); pedestrians are never targeted
+            // CB 2.3: assault form (X / D-pad down) and laser weapon (F / left mouse / gamepad X); pedestrians are never targeted
             playerForm = player.gameObject.AddComponent<VehicleTransformation>();
             playerForm.Bind(player, db.CombatForm);
             playerCombat = player.gameObject.AddComponent<VehicleCombatSystem>();
@@ -2097,8 +2097,8 @@ namespace VeyraCity.Gameplay
 
         void ShowControls(Action back)
         {
-            string txt = "<b>KEYBOARD</b>\nW / Up  throttle      S / Down  brake (hold to reverse)\nA D / Left Right  steer      Space  handbrake\nLeft Shift  nitro (tap again in the green window for Clean Boost; double-tap when full for Overdrive)\nE / Q  shift (manual)      V  camera      C  look back      R  reset\nEnter  start event      Esc  pause\n\n" +
-                         "<b>GAMEPAD</b>\nRT throttle   LT brake   Left stick steer   A handbrake   B nitro\nRB/LB shift   Y camera   R3 look back   View reset   D-pad Up start event   Menu pause";
+            string txt = "<b>KEYBOARD</b>\nW / Up  throttle      S / Down  brake (hold to reverse)\nA D / Left Right  steer      Space  handbrake\nLeft Shift  nitro (tap again in the green window for Clean Boost; double-tap when full for Overdrive)\nE / Q  shift (manual)      V  camera      C  look back      R  reset\nEnter  start event      Esc  pause\nX  assault form on / off      F / left mouse  fire (hold)\n\n" +
+                         "<b>GAMEPAD</b>\nRT throttle   LT brake   Left stick steer   A handbrake   B nitro\nRB/LB shift   Y camera   R3 look back   View reset   D-pad Up start event   Menu pause\nD-pad Down assault form on / off   X fire (hold)";
             menu.Show("CONTROLS", "", new List<MenuEntry> { new MenuEntry("Back", back) }, txt, back);
         }
 
