@@ -506,7 +506,7 @@ every other car imports exactly as before, and none of them is re-imported.
 
 ---
 
-## 10. Vehicle combat: assault form and laser (cards CB 2.1–2.5)
+## 10. Vehicle combat: assault form and laser (cards CB 2.1–2.5, CB 3.1–3.4)
 
 Branch `feature/vehicle-combat` (from `feature/kestrel-transformer`, not pushed). The player car can switch to an
 **assault form** at any time while driving and fire a **laser** at traffic, cars and the world. It is a car-with-turret
@@ -519,6 +519,7 @@ event at a marker; checked by `InputBindingTests`. Also listed on the in-game Co
 |---|---|---|
 | Transform (toggle) | X | D-pad down |
 | Fire (hold) | F or left mouse button | X / Square (West) |
+| Next catalog car, owned or not (free roam; Editor and Development builds only; CB 3.1) | F5 | — |
 
 **How it works**
 - `VehicleTransformation` (Gameplay): Normal → Deploying → Assault → Retracting, reversible half-way. A roof turret
@@ -526,23 +527,32 @@ event at a marker; checked by `InputBindingTests`. Also listed on the in-game Co
   `VehicleController.SetSuspensionTrim` (eased inside the physics step; VehiclePhysics still references only Core).
 - `VehicleCombatSystem` (Gameplay): the only reader of `CombatIntent` (Core). Hitscan from alternating barrels at
   8 shots/s, a bounded energy cell (25 shots, recharges after 0.6 s; no heat), a 10 Hz auto-aim on traffic cars and
-  rivals inside a 12° cone with line of sight. The hit lands when the visible bolt arrives (420 m/s).
-- `LaserImpacts`: a traffic car crashes out of its lane and is pushed (`TrafficCar.Hit`); loose bodies are pushed; cars
-  with `CarDamage` take a smaller dent (`ApplyImpact`); roads and walls get scorch marks; **pedestrians are never
-  targets and never hurt** — walkers within 10 m of an impact (or 7 m of a firing turret) panic and dive clear
-  (`Pedestrians.Alarm`, the same move they use to clear a fast car).
-- `CombatFxPool`: pooled bolts, glow and spark particles, 48 scorch marks, one muzzle light, synthesized sounds. All
-  materials come from the library (`FxUnlitAdditive`, `FxUnlitAlpha`, particle copies); nothing allocates per frame
-  (tested), the cost shows in `FrameCost` as `Combat`.
+  rivals inside a 12° cone with line of sight. The hit lands when the visible bolt arrives (420 m/s). With no target
+  the barrels dip 1.5° (CB 3.2): the muzzle is 1.45 m up, so a level shot skims over sedan roofs; dipped, it meets a
+  car or a person in the first ~40 m and lands on the road ~58 m out (measured by the harness).
+- `LaserImpacts`:
+  - **Traffic cars** (CB 3.3) crash out of their lane and take 5000 N·s levered 0.6 m off the centre line, so they
+    swerve and spin; the scorch mark rides with the car; the 4th hit wrecks the car: lifted at the side nearest the
+    shot so it tips away, a flash and sparks, smoke from the engine bay until the traffic system clears it (10 s).
+  - **Pedestrians** (CB 3.2; the user's decision on 2026-11-23, replacing "panic only"): a walker the shot meets is
+    knocked down — thrown along the shot, falls flat, lies still about 3 s, then sinks back into the pool. Non-graphic
+    (sparks only), no colliders (`Pedestrians.Raycast` tests each walker as a cylinder: car wheels raycast every
+    layer, so solid walkers would be driven over). The auto-aim never picks people. Walkers within 10 m of an impact
+    (or 7 m of a firing turret) still panic and dive clear (`Pedestrians.Alarm`); cars still never run anyone over.
+  - Loose bodies are pushed; cars with `CarDamage` take a smaller dent (`ApplyImpact`); roads and walls get scorch marks.
+- `CombatFxPool`: pooled bolts, glow, spark and smoke particles, 48 scorch marks, one muzzle light, synthesized sounds.
+  All materials come from the library (`FxUnlitAdditive`, `FxUnlitAlpha`, particle copies); nothing allocates per
+  frame (tested), the cost shows in `FrameCost` as `Combat`.
 - Tuning: `Assets/_Veyra/Data/Combat/CombatForm_Assault.asset` (`CombatFormProfile`), referenced by the game database.
 
 **Check it**
 - Menu **Veyra → Combat → Test** (or batch: `"%VEYRA_UNITY%" -batchmode -projectPath D:\VeyraCity -executeMethod
-  VeyraCity.EditorTools.CombatTestHarness.Run -logFile Logs\Combat\harness.log`): a scratch range with a traffic car,
-  a crate, a wall with a walker beside it and a rival; writes `Logs/Combat/combat_check.txt` ending in RESULT: PASS.
-- Tests: EditMode `InputBindingTests`, `VehicleTransformationTests`, `CombatSystemTests`, `CombatImpactTests`;
-  PlayMode `CombatPlayModeTests` (the real player loop).
-- In the game: drive, press X, hold F.
+  VeyraCity.EditorTools.CombatTestHarness.Run -logFile Logs\Combat\harness.log`): a scratch range with two traffic
+  cars (one pushed, one wrecked), a crate, a wall with a walker beside it, a walker in the line of fire and a rival;
+  11 checks; writes `Logs/Combat/combat_check.txt` ending in RESULT: PASS.
+- Tests: EditMode `InputBindingTests`, `VehicleTransformationTests`, `CombatSystemTests`, `CombatImpactTests`,
+  `TestDriveTests`; PlayMode `CombatPlayModeTests` (the real player loop).
+- In the game: Settings → Traffic on, Free Roam, press X, hold F; F5 tries the next car (Development build).
 
 **Still to do (suggested next cards)**
 - **CB6 — Turret model** (art card): an original turret and hood panels for the Arden Kite in Blender (LODs, library
@@ -550,7 +560,10 @@ event at a marker; checked by `InputBindingTests`. Also listed on the in-game Co
 - **CB7 — HUD**: reticle on the tracked target and an energy bar (UI assembly; Gameplay pushes the numbers).
 - **CB8 — Where weapons are allowed**: set `VehicleCombatSystem.WeaponsFree = false` in races and menus (a race rules
   decision for the team).
-- **CB9 — Dents on traffic cars**: `CarDamage` only works on readable `Body_LOD*` meshes today.
+- **CB9 — Dents on traffic cars**: `CarDamage` only works on readable `Body_LOD*` meshes today (the traffic models are
+  imported with Read/Write off).
+- **CB10 — Wreck detail**: wheels coming off (a pool of wheel debris, no runtime AddComponent) and broken glass (needs a
+  glass material and a swap).
 - **Measure in a Dev build**: frame time with sustained fire in Neon Mile at night (p99, hitches), as the other cards do.
 
 ---

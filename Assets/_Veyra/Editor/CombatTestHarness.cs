@@ -21,10 +21,11 @@ namespace VeyraCity.EditorTools
     /// CB 2.5, <c>Veyra/Combat/Test</c>: an objective check of the vehicle combat system, re-runnable from the menu or in
     /// batch (<c>-executeMethod VeyraCity.EditorTools.CombatTestHarness.Run</c>). It makes sure the tuning asset exists
     /// (<see cref="ProfilePath"/>) and that the game database uses it, then builds a scratch range in a new empty scene
-    /// (script-simulated physics): the stock Kite with its assault form and laser on a scripted trigger. Five phases:
-    /// a traffic car ahead crashes out of its lane and is pushed; a crate is pushed; a wall is scorched while a walker
-    /// beside the impact dives clear (and is never a target); the auto-aim locks onto a rival off-centre and hits it;
-    /// sustained fire is timed and its allocations counted. Writes Logs/Combat/combat_check.txt ending in
+    /// (script-simulated physics): the stock Kite with its assault form and laser on a scripted trigger. Phases:
+    /// a traffic car ahead crashes out of its lane and is pushed; sustained fire wrecks another (CB 3.3: it smokes); a
+    /// crate is pushed; a wall is scorched while a walker beside the impact dives clear (and is never a target); a walker
+    /// in the line of fire is knocked down (CB 3.2); the auto-aim locks onto a rival off-centre and hits it; sustained
+    /// fire is timed and its allocations counted. Writes Logs/Combat/combat_check.txt ending in
     /// RESULT: PASS / FAIL. The menu asks to save the open scenes first and reopens them afterwards.
     /// </summary>
     public static class CombatTestHarness
@@ -102,7 +103,7 @@ namespace VeyraCity.EditorTools
         static bool Check()
         {
             var log = new StringBuilder();
-            log.AppendLine("Veyra combat check (CB 2.5), " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+            log.AppendLine("Veyra combat check (CB 2.5, CB 3.4), " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
             bool ok = true;
             void Result(string name, bool pass, string detail)
             {
@@ -167,6 +168,11 @@ namespace VeyraCity.EditorTools
                 Run(profile.DeploySeconds + 0.2f);
                 Result("transformation", form.IsAssault && Mathf.Abs(h.Vehicle.RideHeightTrim - profile.RideHeightOffset) < 1e-3f,
                        $"form {form.State}, ride height trim {h.Vehicle.RideHeightTrim:F3} m, springs x{h.Vehicle.SpringTrim:F2}");
+                Run(0.1f);   // let the barrels settle on the rest dip
+                var muzzle = form.Turret.Muzzle;
+                float dip = Vector3.Angle(Vector3.ProjectOnPlane(muzzle.forward, Vector3.up), muzzle.forward);
+                log.AppendLine($"muzzle {muzzle.position.y:F2} m above the ground, dipped {dip:F1} deg with no target " +
+                               $"(a shot meets the road {(dip > 0.01f ? muzzle.position.y / Mathf.Tan(dip * Mathf.Deg2Rad) : float.PositiveInfinity):F0} m out)");
 
                 // 1. a traffic car in the line of fire
                 var trafficGo = new GameObject("TrafficCar");
@@ -185,6 +191,26 @@ namespace VeyraCity.EditorTools
                 Result("traffic car hit", traffic.Crashed && !trafficRb.isKinematic && hitBodies.Contains(trafficRb) && pushed > 0.1f,
                        $"crashed {traffic.Crashed}, pushed {pushed:F2} m away");
                 Object.DestroyImmediate(trafficGo);
+
+                // 1b. CB 3.3: sustained fire wrecks a traffic car, which then smokes
+                var wreckGo = new GameObject("TrafficCar");
+                scratch.Add(wreckGo);
+                wreckGo.transform.position = new Vector3(0f, 0.75f, 18f);
+                wreckGo.AddComponent<BoxCollider>().size = new Vector3(1.8f, 1.5f, 4.4f);
+                var wreckRb = wreckGo.AddComponent<Rigidbody>();
+                wreckRb.mass = 1300f;
+                wreckRb.isKinematic = true;
+                var wreck = wreckGo.AddComponent<TrafficCar>();
+                Physics.SyncTransforms();
+                trigger.Fire = true;
+                for (int k = 0; k < 150 && !wreck.Wrecked; k++) Run(0.01f);   // at most 1.5 s
+                trigger.Fire = false;
+                int smoking = combat.Fx.Smoking;
+                float peak = wreckGo.transform.position.y;
+                for (int k = 0; k < 30; k++) { Run(0.01f); peak = Mathf.Max(peak, wreckGo.transform.position.y); }
+                Result("traffic car wrecked", wreck.Wrecked && wreck.Hits >= profile.TrafficHitsToWreck && smoking > 0 && peak > 0.9f,
+                       $"wrecked {wreck.Wrecked} after {wreck.Hits} hits, smoking {smoking}, lifted to {peak:F2} m");
+                Object.DestroyImmediate(wreckGo);
 
                 // 2. a loose crate
                 var crate = new GameObject("Crate");
@@ -208,6 +234,15 @@ namespace VeyraCity.EditorTools
                 Result("wall scorched", combat.Fx.ScorchCount > scorchBefore, $"{combat.Fx.ScorchCount - scorchBefore} scorch marks");
                 Result("walker panics, never a target", walkers.AlarmsRaised > alarmsBefore && combat.Target == null,
                        $"{walkers.AlarmsRaised - alarmsBefore} walker reactions, target {(combat.Target != null ? combat.Target.name : "none")}");
+
+                // 3b. CB 3.2: a walker in the line of fire is knocked down; the auto-aim still never picks people
+                var person = walkers.SpawnWaitingAt(new Vector3(0f, 0f, 20f), 180f);
+                int downBefore = walkers.KnockedDown;
+                Burst(0.25f);
+                walkers.StepDowned(0.5f);
+                float lying = Vector3.Angle(person.up, Vector3.up);
+                Result("walker in the line of fire knocked down", walkers.KnockedDown > downBefore && lying > 60f && combat.Target == null,
+                       $"{walkers.KnockedDown - downBefore} knocked down, lying at {lying:F0} deg, target {(combat.Target != null ? combat.Target.name : "none")}");
 
                 // 4. auto-aim on a rival 8 degrees right of the nose
                 var rival = VehicleFactory.Create(def, null, surface, new Vector3(3f, 0.05f, 21f), Quaternion.identity, interpolate: false);

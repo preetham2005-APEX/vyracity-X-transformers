@@ -33,8 +33,9 @@ namespace VeyraCity.Gameplay
         [Tooltip("Auto-aim target scans per second")] public float AutoAimHz = 10f;
         [Tooltip("Turret slew rate, degrees per second")] public float SlewDegPerSec = 220f;
         [Tooltip("Turret yaw limit either side, and how far the barrels raise and lower, degrees")] public float MaxYawDeg = 35f, MaxElevationDeg = 14f, MaxDepressionDeg = 10f;
-        [Tooltip("Barrel dip with no target, degrees down: a level shot from the roof (~1.9 m up) passes over people's heads; " +
-                 "1.5 crosses chest height 10-30 m ahead and lands on the road ~70 m out")] public float RestDepressionDeg = 1.5f;
+        [Tooltip("Barrel dip with no target, degrees down. The muzzle is ~1.45 m up on the stock Kite, so a level shot skims " +
+                 "over sedan roofs; 1.5 meets a car or a person in the first ~40 m and lands on the road ~58 m out " +
+                 "(measured by Veyra/Combat/Test)")] public float RestDepressionDeg = 1.5f;
 
         [Header("Traffic hits (CB 3.3)")]
         [Tooltip("Push on a traffic car per hit, N·s (1350 kg: ~3.7 m/s), levered off the centre line so the car swerves")]
