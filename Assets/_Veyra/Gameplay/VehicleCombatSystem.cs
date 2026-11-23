@@ -231,7 +231,7 @@ namespace VeyraCity.Gameplay
 
         void OnArrived(LaserImpact hit)
         {
-            LaserImpacts.Apply(hit, fx, walkers);
+            LaserImpacts.Apply(hit, fx, walkers, profile);
             Impact?.Invoke(hit);
         }
 

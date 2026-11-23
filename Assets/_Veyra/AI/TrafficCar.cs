@@ -31,6 +31,9 @@ namespace VeyraCity.AI
 
         public bool Crashed { get; private set; }
         public bool Expired { get; private set; }
+        /// <summary>CB 3.3: weapon hits taken since this car last began, and whether they wrecked it.</summary>
+        public int Hits { get; private set; }
+        public bool Wrecked { get; private set; }
         public bool NearArmed;
         public int Id;
         public float TimeSinceContact { get; private set; } = 99f;
@@ -54,6 +57,8 @@ namespace VeyraCity.AI
             speed = cruiseSpeed;
             Crashed = false;
             Expired = false;
+            Hits = 0;
+            Wrecked = false;
             NearArmed = false;
             TimeSinceContact = 99f;
             rb.isKinematic = true;
@@ -255,13 +260,20 @@ namespace VeyraCity.AI
 
         /// <summary>
         /// A hit from outside the contact path (a weapon shot): the car crashes out of its lane exactly as in a
-        /// collision, then takes <paramref name="impulse"/> (N·s) at <paramref name="point"/>.
+        /// collision, then takes <paramref name="impulse"/> (N·s) at <paramref name="point"/>. CB 3.3: hit number
+        /// <paramref name="hitsToWreck"/> (0 = never) wrecks it, and the wreck stays the full 10 s before it is pooled.
+        /// Returns true on the hit that wrecked it.
         /// </summary>
-        public void Hit(Vector3 point, Vector3 impulse)
+        public bool Hit(Vector3 point, Vector3 impulse, int hitsToWreck = 0)
         {
             TimeSinceContact = 0f;
             if (!Crashed) Crash();
             rb.AddForceAtPosition(impulse, point, ForceMode.Impulse);
+            Hits++;
+            if (Wrecked || hitsToWreck <= 0 || Hits < hitsToWreck) return false;
+            Wrecked = true;
+            crashedTime = 0f;
+            return true;
         }
 
         void OnCollisionStay(Collision c) => TimeSinceContact = 0f;

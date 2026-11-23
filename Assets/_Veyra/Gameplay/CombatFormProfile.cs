@@ -36,6 +36,14 @@ namespace VeyraCity.Gameplay
         [Tooltip("Barrel dip with no target, degrees down: a level shot from the roof (~1.9 m up) passes over people's heads; " +
                  "1.5 crosses chest height 10-30 m ahead and lands on the road ~70 m out")] public float RestDepressionDeg = 1.5f;
 
+        [Header("Traffic hits (CB 3.3)")]
+        [Tooltip("Push on a traffic car per hit, N·s (1350 kg: ~3.7 m/s), levered off the centre line so the car swerves")]
+        public float TrafficImpulseNs = 5000f;
+        [Tooltip("Hits that wreck a traffic car: it tips over, throws sparks and smokes until it is cleared 10 s later")]
+        public int TrafficHitsToWreck = 4;
+        [Tooltip("Upward push of a wreck, N·s, at the side nearest the shot, so the car tips away from it")]
+        public float WreckLiftNs = 6500f;
+
         [Header("Energy cell (a bounded meter like nitro; no heat)")]
         public float EnergyMax = 100f;
         [Tooltip("Energy per shot, regeneration per second, and the pause after a shot before it regenerates (s)")]

@@ -12,7 +12,8 @@ namespace VeyraCity.Tests
     /// CB 2.4: what a laser hit does. A traffic car crashes out of its lane and is pushed; a static collider is scorched
     /// and a loose body pushed; a car with a readable body is dented (and a car without one is left alone); walkers near
     /// an impact dive clear while far ones do not; the auto-aim locks onto a rival off-centre but never onto a walker.
-    /// CB 3.2: a walker the shot meets is knocked down, lies still, and returns to the pool.
+    /// CB 3.2: a walker the shot meets is knocked down, lies still, and returns to the pool. CB 3.3: a traffic car swerves,
+    /// carries its scorch marks, and is wrecked (lifted, smoking) after enough hits.
     /// </summary>
     public class CombatImpactTests
     {
@@ -79,11 +80,11 @@ namespace VeyraCity.Tests
                 StepPhysics();
                 Assert.AreEqual(2f, trafficRb.linearVelocity.z, 0.05f, "and is pushed");
                 Assert.AreEqual(5f, looseRb.linearVelocity.z, 0.05f, "a loose body is pushed");
-                Assert.AreEqual(0, fx.ScorchCount, "bodies are not scorched");
+                Assert.AreEqual(1, fx.ScorchCount, "the traffic car carries a mark (CB 3.3); a loose crate gets none");
 
                 LaserImpacts.Apply(new LaserImpact { Point = wall.transform.position, Normal = Vector3.back, Direction = Vector3.forward,
                                                      Collider = wallCol, Body = null, Impulse = 2600f }, fx);
-                Assert.AreEqual(1, fx.ScorchCount, "static geometry is scorched");
+                Assert.AreEqual(2, fx.ScorchCount, "static geometry is scorched");
                 Assert.AreEqual(3, fx.ImpactCount, "every hit flashes");
             }
             finally
@@ -91,6 +92,45 @@ namespace VeyraCity.Tests
                 Object.DestroyImmediate(trafficGo);
                 Object.DestroyImmediate(loose);
                 Object.DestroyImmediate(wall);
+                Object.DestroyImmediate(fx.gameObject);
+                Object.DestroyImmediate(profile);
+            }
+        }
+
+        [Test]
+        public void TrafficCar_IsWreckedAfterEnoughHits_TipsOverAndSmokes()
+        {
+            CombatTestRig.ActivateLibrary();
+            var profile = ScriptableObject.CreateInstance<CombatFormProfile>();
+            var fx = CombatFxPool.Create(profile, null);
+            var (go, car, rb) = TrafficBody(new Vector3(500f, 0.7f, 60f));
+            try
+            {
+                var hit = new LaserImpact
+                {
+                    Point = go.transform.position + Vector3.back * 2.2f, Normal = Vector3.back, Direction = Vector3.forward,
+                    Collider = go.GetComponent<Collider>(), Body = rb, Impulse = profile.ImpulseNs,
+                };
+                for (int i = 0; i < profile.TrafficHitsToWreck - 1; i++) LaserImpacts.Apply(hit, fx, null, profile);
+                Assert.IsFalse(car.Wrecked, "not before the last hit");
+                Assert.AreEqual(0, fx.Smoking);
+                StepPhysics();
+                Assert.Greater(Mathf.Abs(rb.angularVelocity.y), 0.2f, "a hit on the centre line still makes it swerve");
+
+                LaserImpacts.Apply(hit, fx, null, profile);
+                Assert.IsTrue(car.Wrecked, "wrecked on the last hit");
+                Assert.AreEqual(1, fx.Smoking, "and smoking");
+                StepPhysics();
+                Assert.Greater(rb.linearVelocity.y, 1f, "the wreck is lifted");
+                Assert.AreEqual(profile.TrafficHitsToWreck, fx.ScorchCount, "every hit left a mark that rides on the car");
+
+                go.SetActive(false);   // the traffic system pools it after 10 s
+                fx.Tick(0.1f);
+                Assert.AreEqual(0, fx.Smoking, "the smoke stops when the car is cleared");
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
                 Object.DestroyImmediate(fx.gameObject);
                 Object.DestroyImmediate(profile);
             }

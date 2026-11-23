@@ -10,7 +10,8 @@ namespace VeyraCity.Gameplay
     /// <summary>
     /// Pooled visuals and sound of the laser weapon, all created once: bolts (thin glowing streaks flying from the muzzle
     /// to the hit and following a moving target), glow particles (muzzle and impact flashes), spark particles, scorch
-    /// marks on walls and roads (the oldest is reused first), one muzzle light, a shot source and a few impact sources.
+    /// marks on walls and roads (the oldest is reused first; CB 3.3: a mark on a car rides with it), smoke from wrecked
+    /// cars (CB 3.3), one muzzle light, a shot source and a few impact sources.
     /// Materials come from the library: the bolts and scorch marks use the shared FX templates with a property block,
     /// the particles use runtime copies of the particle template (RuntimeMaterials). The sounds are synthesized
     /// (no third-party audio). <see cref="Tick"/> moves everything and reports arrived bolts. Nothing allocates after
@@ -18,7 +19,8 @@ namespace VeyraCity.Gameplay
     /// </summary>
     public sealed class CombatFxPool : MonoBehaviour
     {
-        const int BoltCount = 24, ImpactSources = 4, SparksPerImpact = 14;
+        const int BoltCount = 24, ImpactSources = 4, SparksPerImpact = 14, SmokeSlots = 6, WreckSparks = 40;
+        const float SmokePerSecond = 14f;
         const float FlashSeconds = 0.06f, FlashIntensity = 6f;
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
 
@@ -36,8 +38,15 @@ namespace VeyraCity.Gameplay
         Action<LaserImpact> arrived;
         Bolt[] bolts;
         Transform[] scorch;
+        Transform[] scorchFollow;              // the car a mark rides on, else null
+        Vector3[] scorchLocalPos;
+        Quaternion[] scorchLocalRot;
         int scorchNext, impactNext;
-        ParticleSystem glow, sparks;
+        ParticleSystem glow, sparks, smoke;
+        readonly Transform[] smokers = new Transform[SmokeSlots];
+        readonly float[] smokeDebt = new float[SmokeSlots];
+        int smokeNext;
+        Material smokeMat;
         Light flashLight;
         float flashAge = 99f;
         AudioSource shotSource;
@@ -52,6 +61,8 @@ namespace VeyraCity.Gameplay
         public int ScorchCount { get; private set; }
         /// <summary>Impact flashes since creation.</summary>
         public int ImpactCount { get; private set; }
+        /// <summary>Wrecked cars smoking now.</summary>
+        public int Smoking { get; private set; }
 
         public static CombatFxPool Create(CombatFormProfile profile, Action<LaserImpact> onArrived)
         {
@@ -89,6 +100,9 @@ namespace VeyraCity.Gameplay
             var scorchBlock = new MaterialPropertyBlock();
             scorchBlock.SetColor(BaseColor, new Color(0.02f, 0.018f, 0.015f, 0.78f));
             scorch = new Transform[Mathf.Clamp(p.ScorchMarks, 1, 256)];
+            scorchFollow = new Transform[scorch.Length];
+            scorchLocalPos = new Vector3[scorch.Length];
+            scorchLocalRot = new Quaternion[scorch.Length];
             for (int i = 0; i < scorch.Length; i++)
             {
                 scorch[i] = MeshObject("Scorch", discMesh, alpha, scorchBlock);
@@ -101,6 +115,9 @@ namespace VeyraCity.Gameplay
             if (sparkMat != null) sparkMat.SetColor(BaseColor, new Color(4f, 2.2f, 0.8f, 1f));
             glow = Particles("Glow", glowMat, 0f, false, 64);
             sparks = Particles("Sparks", sparkMat, 1.2f, true, 400);
+            smokeMat = RuntimeMaterials.NewParticleSoft("CombatSmoke");
+            if (smokeMat != null) smokeMat.SetColor(BaseColor, new Color(0.16f, 0.15f, 0.14f, 0.6f));
+            smoke = Particles("Smoke", smokeMat, -0.03f, false, 360);
 
             var lgo = new GameObject("MuzzleLight");
             lgo.transform.SetParent(transform, false);
@@ -306,17 +323,56 @@ namespace VeyraCity.Gameplay
             }
         }
 
-        /// <summary>A scorch mark on static geometry (the oldest mark is reused when all are placed).</summary>
-        public void Scorch(Vector3 point, Vector3 normal)
+        /// <summary>A scorch mark (the oldest mark is reused when all are placed). With <paramref name="follow"/> (a car)
+        /// the smaller mark rides with it and disappears when the car is pooled or destroyed.</summary>
+        public void Scorch(Vector3 point, Vector3 normal, Transform follow = null)
         {
             if (normal.sqrMagnitude < 1e-6f) return;
-            var t = scorch[scorchNext];
+            int i = scorchNext;
+            var t = scorch[i];
             scorchNext = (scorchNext + 1) % scorch.Length;
-            t.SetPositionAndRotation(point + normal * 0.015f, Quaternion.LookRotation(-normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f)));
-            float s = Random.Range(0.35f, 0.6f);
+            Vector3 pos = point + normal * 0.015f;
+            Quaternion rot = Quaternion.LookRotation(-normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
+            t.SetPositionAndRotation(pos, rot);
+            float s = follow != null ? Random.Range(0.22f, 0.36f) : Random.Range(0.35f, 0.6f);
             t.localScale = new Vector3(s, s, s);
+            scorchFollow[i] = follow;
+            if (follow != null)
+            {
+                scorchLocalPos[i] = follow.InverseTransformPoint(pos);
+                scorchLocalRot[i] = Quaternion.Inverse(follow.rotation) * rot;
+            }
             if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
             ScorchCount++;
+        }
+
+        /// <summary>
+        /// CB 3.3: a wrecked car: a big flash and a burst of sparks at the hit, then smoke from the engine bay until the
+        /// car is pooled or destroyed. Up to <see cref="SmokeSlots"/> cars smoke at once; the oldest gives way.
+        /// </summary>
+        public void Wreck(Transform car, Vector3 point)
+        {
+            var ep = new ParticleSystem.EmitParams
+            {
+                position = point, velocity = Vector3.zero, startSize = 3.2f, startLifetime = 0.3f,
+                startColor = new Color32(255, 255, 255, 255), applyShapeToPosition = false,
+            };
+            glow.Emit(ep, 1);
+            var sp = new ParticleSystem.EmitParams { applyShapeToPosition = false, startColor = new Color32(255, 200, 120, 255) };
+            for (int i = 0; i < WreckSparks; i++)
+            {
+                sp.position = point;
+                sp.velocity = Random.insideUnitSphere * 7f + Vector3.up * Random.Range(1f, 5f);
+                sp.startLifetime = Random.Range(0.4f, 1f);
+                sp.startSize = Random.Range(0.03f, 0.06f);
+                sparks.Emit(sp, 1);
+            }
+            if (car == null) return;
+            for (int i = 0; i < SmokeSlots; i++) if (smokers[i] == car) return;   // already smoking
+            if (ReferenceEquals(smokers[smokeNext], null)) Smoking++;
+            smokers[smokeNext] = car;
+            smokeDebt[smokeNext] = 0f;
+            smokeNext = (smokeNext + 1) % SmokeSlots;
         }
 
         /// <summary>Servo sound of the transformation at the car.</summary>
@@ -356,6 +412,35 @@ namespace VeyraCity.Gameplay
                 if (k <= 0f) { flashLight.enabled = false; flashLight.intensity = 0f; }
                 else flashLight.intensity = FlashIntensity * k;
             }
+            for (int i = 0; i < scorch.Length; i++)
+            {
+                var f = scorchFollow[i];
+                if (ReferenceEquals(f, null)) continue;
+                if (f == null || !f.gameObject.activeInHierarchy)   // the car was destroyed or pooled
+                {
+                    scorchFollow[i] = null;
+                    scorch[i].gameObject.SetActive(false);
+                    continue;
+                }
+                scorch[i].SetPositionAndRotation(f.TransformPoint(scorchLocalPos[i]), f.rotation * scorchLocalRot[i]);
+            }
+            var puff = new ParticleSystem.EmitParams { applyShapeToPosition = false, startColor = new Color32(255, 255, 255, 255) };
+            for (int i = 0; i < SmokeSlots; i++)
+            {
+                var car = smokers[i];
+                if (ReferenceEquals(car, null)) continue;
+                if (car == null || !car.gameObject.activeInHierarchy) { smokers[i] = null; Smoking--; continue; }
+                smokeDebt[i] += dt * SmokePerSecond;
+                while (smokeDebt[i] >= 1f)
+                {
+                    smokeDebt[i] -= 1f;
+                    puff.position = car.TransformPoint(new Vector3(Random.Range(-0.4f, 0.4f), 0.9f, 1.2f));   // engine bay
+                    puff.velocity = Vector3.up * Random.Range(1.2f, 2.2f) + Random.insideUnitSphere * 0.4f;
+                    puff.startSize = Random.Range(1f, 1.8f);
+                    puff.startLifetime = Random.Range(2.2f, 3.4f);
+                    smoke.Emit(puff, 1);
+                }
+            }
         }
 
         void OnDestroy()
@@ -364,6 +449,7 @@ namespace VeyraCity.Gameplay
             Kill(discMesh);
             Kill(glowMat);
             Kill(sparkMat);
+            Kill(smokeMat);
             Kill(zap);
             Kill(crack);
             Kill(servoUp);
