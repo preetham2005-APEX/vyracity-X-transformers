@@ -38,6 +38,8 @@ namespace VeyraCity.Gameplay
         public HandlingFeel Feel;
         [Tooltip("BUG-087: nitro mode table and timings (null = NITRO_BALANCE_SPEC defaults)")]
         public VeyraCity.Nitro.NitroTuning Nitro;
+        [Tooltip("CB 2.3: the player car's assault form and laser weapon (null = CombatFormProfile code defaults)")]
+        public CombatFormProfile CombatForm;
 
         public CarEntry Car(string id)
         {

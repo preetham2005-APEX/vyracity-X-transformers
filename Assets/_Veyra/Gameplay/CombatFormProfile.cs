@@ -23,5 +23,28 @@ namespace VeyraCity.Gameplay
         [Tooltip("Mount position along the body as a share of its length from the centre (+ = forward)")] public float MountAlongBody = -0.08f;
         [Tooltip("How far the turret rises out of the roof while it deploys, m")] public float TurretRise = 0.35f;
         [Tooltip("Barrel pitch while folded, degrees (negative = pointing up)")] public float FoldedPitchDeg = -75f;
+
+        [Header("Weapon")]
+        [Tooltip("Shots per second while the trigger is held")] public float ShotsPerSecond = 8f;
+        [Tooltip("Hitscan range, m")] public float RangeMetres = 160f;
+        [Tooltip("Push given to a loose body that is hit, N·s")] public float ImpulseNs = 2600f;
+        [Tooltip("Dent strength on cars that take damage, 0..1")] [Range(0f, 1f)] public float DamageStrength = 0.35f;
+        [Tooltip("Auto-aim: the target nearest the centre inside this cone (from the car's nose) is tracked, degrees")] public float AutoAimConeDeg = 12f;
+        [Tooltip("Auto-aim target scans per second")] public float AutoAimHz = 10f;
+        [Tooltip("Turret slew rate, degrees per second")] public float SlewDegPerSec = 220f;
+        [Tooltip("Turret yaw limit either side, and how far the barrels raise and lower, degrees")] public float MaxYawDeg = 35f, MaxElevationDeg = 14f, MaxDepressionDeg = 10f;
+
+        [Header("Energy cell (a bounded meter like nitro; no heat)")]
+        public float EnergyMax = 100f;
+        [Tooltip("Energy per shot, regeneration per second, and the pause after a shot before it regenerates (s)")]
+        public float EnergyPerShot = 4f, EnergyRegenPerSecond = 22f, RegenDelaySeconds = 0.6f;
+
+        [Header("Look and sound")]
+        [Tooltip("Visible bolt speed, m/s; the hit lands when the bolt arrives")] public float BoltSpeed = 420f;
+        [Tooltip("Bolt streak length and thickness, m")] public float BoltLength = 2.6f, BoltWidth = 0.08f;
+        [ColorUsage(false, true)] public Color BoltColour = new Color(5.0f, 1.9f, 0.45f, 1f);
+        [ColorUsage(false, true)] public Color FlashColour = new Color(6.0f, 2.6f, 0.8f, 1f);
+        [Tooltip("Scorch marks kept on walls and roads (the oldest is reused first)")] public int ScorchMarks = 48;
+        [Range(0f, 1f)] public float Volume = 0.8f;
     }
 }

@@ -38,6 +38,9 @@ namespace VeyraCity.Gameplay
         public SaveData Save => save;
         public VehicleController PlayerCar => player;
         public VehicleDriver PlayerDriver => playerDriver;
+        /// <summary>CB 2.3: the player car's assault form and laser weapon (null between cars).</summary>
+        public VehicleTransformation PlayerForm => playerForm;
+        public VehicleCombatSystem PlayerCombat => playerCombat;
         public GameDatabase Database => db;
         public VeyraMaterialLibrary Materials => materials;
         public WorldEnvironment WorldEnv => environment;
@@ -84,6 +87,8 @@ namespace VeyraCity.Gameplay
         VehicleDriver playerDriver;
         NitroSystem playerNitro;
         DriftScorer playerDrift;
+        VehicleTransformation playerForm;
+        VehicleCombatSystem playerCombat;
         GameObject playerRoot;
         readonly List<GameObject> opponents = new List<GameObject>();
         readonly List<Marker> markers = new List<Marker>();
@@ -1145,6 +1150,11 @@ namespace VeyraCity.Gameplay
             player.gameObject.AddComponent<NitroBurstFX>().Bind(player, playerNitro, chaseCamera);   // perfect/overdrive nitro burst
             var detailFx = player.gameObject.AddComponent<CarDetailFX>();
             detailFx.Bind(player, playerNitro);   // glowing brake discs, nitro / brake light streaks
+            // CB 2.3: assault form (X / D-pad up) and laser weapon (F / left mouse / gamepad X); pedestrians are never targeted
+            playerForm = player.gameObject.AddComponent<VehicleTransformation>();
+            playerForm.Bind(player, db.CombatForm);
+            playerCombat = player.gameObject.AddComponent<VehicleCombatSystem>();
+            playerCombat.Bind(player, playerForm, input, db.CombatForm, traffic);
             if (player.TryGetComponent<CarLampFX>(out var playerLamps)) playerLamps.AddRealLights();   // headlight pool on the road, tail/brake spill behind
             hud.Bind(player, playerNitro, playerDrift);
             hud.BrakeHeat = detailFx.Heat01;   // per-wheel brake temperature on the cluster
@@ -1263,6 +1273,8 @@ namespace VeyraCity.Gameplay
             playerDriver = null;
             playerNitro = null;
             playerDrift = null;
+            playerForm = null;
+            playerCombat = null;
         }
 
         void SetPlayerAutopilot(bool on)
