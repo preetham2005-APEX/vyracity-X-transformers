@@ -74,6 +74,10 @@ namespace VeyraCity.VehiclePhysics
         int driftDir;
         float driftBlend, driftExitTimer, driftSpeed, airTime, flipTimer;
         Vector3 tyreForceSum;
+        // Stance trim (SetSuspensionTrim): the current values move toward the targets inside the physics step
+        float trimHeight, trimSpring = 1f, trimDamper = 1f;
+        float trimHeightTarget, trimSpringTarget = 1f, trimDamperTarget = 1f;
+        float trimHeightRate, trimSpringRate, trimDamperRate;
 
         public VehicleDefinition Definition => definition;
         public Rigidbody Body => rb;
@@ -104,6 +108,28 @@ namespace VeyraCity.VehiclePhysics
         public event Action<VehicleController, Collision> Collided;
         /// <summary>Seconds since the last collision of any strength.</summary>
         public float TimeSinceCollision { get; private set; } = 999f;
+
+        /// <summary>
+        /// Stance trim on top of the definition, for a body that changes shape while it drives: a ride height offset in
+        /// metres (+ = taller: the springs' rest length grows by it) and spring and damper scales (1 = as defined; the
+        /// anti-roll bars follow the springs). The physics step moves the applied trim to this target over
+        /// <paramref name="seconds"/>, so a change never jolts the body. The shared definition asset is never edited.
+        /// </summary>
+        public void SetSuspensionTrim(float rideHeight, float springScale, float damperScale, float seconds)
+        {
+            trimHeightTarget = Mathf.Clamp(rideHeight, -0.2f, 0.3f);
+            trimSpringTarget = Mathf.Clamp(springScale, 0.25f, 4f);
+            trimDamperTarget = Mathf.Clamp(damperScale, 0.25f, 4f);
+            float s = Mathf.Max(0.01f, seconds);
+            trimHeightRate = Mathf.Abs(trimHeightTarget - trimHeight) / s;
+            trimSpringRate = Mathf.Abs(trimSpringTarget - trimSpring) / s;
+            trimDamperRate = Mathf.Abs(trimDamperTarget - trimDamper) / s;
+        }
+
+        /// <summary>Applied stance trim this step: ride height offset (m), spring and damper scales.</summary>
+        public float RideHeightTrim => trimHeight;
+        public float SpringTrim => trimSpring;
+        public float DamperTrim => trimDamper;
 
         void OnCollisionEnter(Collision c)
         {
@@ -257,6 +283,8 @@ namespace VeyraCity.VehiclePhysics
             }
 
             powertrain = new Powertrain(def.Engine, def.Gearbox);
+            trimHeight = trimHeightTarget = 0f;
+            trimSpring = trimSpringTarget = trimDamper = trimDamperTarget = 1f;
             steerAngle = 0f;
             tcsCut = 0f;
             controls = VehicleControls.Neutral;
@@ -306,16 +334,22 @@ namespace VeyraCity.VehiclePhysics
             wheels[RL].SteerAngleDeg = 0f;
             wheels[RR].SteerAngleDeg = 0f;
 
+            // ---- Stance trim (SetSuspensionTrim), eased in at its own rate ----
+            trimHeight = Mathf.MoveTowards(trimHeight, trimHeightTarget, trimHeightRate * dt);
+            trimSpring = Mathf.MoveTowards(trimSpring, trimSpringTarget, trimSpringRate * dt);
+            trimDamper = Mathf.MoveTowards(trimDamper, trimDamperTarget, trimDamperRate * dt);
+
             // ---- Suspension ----
             int grounded = 0;
             for (int i = 0; i < WheelCount; i++)
             {
                 ref WheelState w = ref wheels[i];
                 var sus = Axle(i).Suspension;
+                float rest = sus.RestLength + trimHeight;
                 float r = Axle(i).Tyre.Radius;
                 Vector3 mount = t.TransformPoint(mountLocal[i]);
                 float length;
-                if (CastWheel(mount, -up, sus.RestLength, r, out RaycastHit hit, out float hitLength))
+                if (CastWheel(mount, -up, rest, r, out RaycastHit hit, out float hitLength))
                 {
                     length = Mathf.Max(0f, hitLength);
                     w.Grounded = true;
@@ -326,12 +360,12 @@ namespace VeyraCity.VehiclePhysics
                 }
                 else
                 {
-                    length = sus.RestLength;
+                    length = rest;
                     w.Grounded = false;
                     w.Surface = null;
                 }
 
-                float compression = sus.RestLength - length;
+                float compression = rest - length;
                 float compressionVelocity = (prevLength[i] - length) / dt;
                 prevLength[i] = length;
                 w.SuspensionLength = length;
@@ -339,9 +373,9 @@ namespace VeyraCity.VehiclePhysics
 
                 if (w.Grounded)
                 {
-                    float spring = sus.SpringRate * compression;
-                    float damper = compressionVelocity > 0f ? sus.BumpDamping * compressionVelocity : sus.ReboundDamping * compressionVelocity;
-                    float minLength = sus.RestLength - sus.Travel;
+                    float spring = sus.SpringRate * trimSpring * compression;
+                    float damper = (compressionVelocity > 0f ? sus.BumpDamping : sus.ReboundDamping) * trimDamper * compressionVelocity;
+                    float minLength = rest - sus.Travel;
                     float bumpStop = length < minLength ? sus.BumpStopRate * (minLength - length) : 0f;
                     w.Load = spring + damper + bumpStop;
                 }
@@ -352,7 +386,7 @@ namespace VeyraCity.VehiclePhysics
             for (int a = 0; a < 2; a++)
             {
                 int l = a * 2, rgt = l + 1;
-                float arb = (a == 0 ? def.Front : def.Rear).Suspension.AntiRollRate;
+                float arb = (a == 0 ? def.Front : def.Rear).Suspension.AntiRollRate * trimSpring;
                 float f = arb * (wheels[l].Compression - wheels[rgt].Compression);
                 if (wheels[l].Grounded) wheels[l].Load += f;
                 if (wheels[rgt].Grounded) wheels[rgt].Load -= f;
