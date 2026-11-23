@@ -1,0 +1,224 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using UnityEngine;
+using VeyraCity.AI;
+using VeyraCity.Gameplay;
+using VeyraCity.VehiclePhysics;
+using Object = UnityEngine.Object;
+
+namespace VeyraCity.Tests
+{
+    /// <summary>
+    /// CB 2.4: what a laser hit does. A traffic car crashes out of its lane and is pushed; a static collider is scorched
+    /// and a loose body pushed; a car with a readable body is dented (and a car without one is left alone); walkers near
+    /// an impact dive clear while far ones do not, and nobody is a target; the auto-aim locks onto a rival off-centre.
+    /// </summary>
+    public class CombatImpactTests
+    {
+        static (GameObject go, TrafficCar car, Rigidbody rb) TrafficBody(Vector3 at)
+        {
+            var go = new GameObject("TrafficCar");
+            go.transform.position = at;
+            go.AddComponent<BoxCollider>().size = new Vector3(1.8f, 1.4f, 4.4f);
+            var rb = go.AddComponent<Rigidbody>();
+            rb.mass = 1300f;
+            rb.isKinematic = true;   // driving its lane
+            var car = go.AddComponent<TrafficCar>();
+            Physics.SyncTransforms();
+            return (go, car, rb);
+        }
+
+        /// <summary>Impulses reach a body's velocity on the next physics step: step once in script mode.</summary>
+        static void StepPhysics()
+        {
+            var mode = Physics.simulationMode;
+            Physics.simulationMode = SimulationMode.Script;
+            try { Physics.Simulate(0.01f); }
+            finally { Physics.simulationMode = mode; }
+        }
+
+        [Test]
+        public void TrafficCar_Hit_CrashesOutOfItsLane_AndIsPushed()
+        {
+            var (go, car, rb) = TrafficBody(new Vector3(500f, 0.7f, 0f));
+            try
+            {
+                car.Hit(go.transform.position, new Vector3(0f, 0f, 2600f));
+                Assert.IsTrue(car.Crashed, "crashed");
+                Assert.IsFalse(rb.isKinematic, "a loose body now");
+                StepPhysics();
+                Assert.AreEqual(2600f / 1300f, rb.linearVelocity.z, 0.05f, "pushed by impulse / mass");
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
+        [Test]
+        public void LaserImpacts_RouteEachKindOfHit()
+        {
+            CombatTestRig.ActivateLibrary();
+            var profile = ScriptableObject.CreateInstance<CombatFormProfile>();
+            var fx = CombatFxPool.Create(profile, null);
+            var (trafficGo, car, trafficRb) = TrafficBody(new Vector3(500f, 0.7f, 20f));
+            var loose = new GameObject("Crate");
+            loose.transform.position = new Vector3(520f, 0.5f, 0f);
+            var looseCol = loose.AddComponent<BoxCollider>();
+            var looseRb = loose.AddComponent<Rigidbody>();
+            looseRb.mass = 100f;
+            var wall = new GameObject("COL_Wall");
+            wall.transform.position = new Vector3(540f, 1f, 0f);
+            var wallCol = wall.AddComponent<BoxCollider>();
+            Physics.SyncTransforms();
+            try
+            {
+                LaserImpacts.Apply(new LaserImpact { Point = trafficGo.transform.position, Normal = Vector3.back, Direction = Vector3.forward,
+                                                     Collider = trafficGo.GetComponent<Collider>(), Body = trafficRb, Impulse = 2600f }, fx);
+                Assert.IsTrue(car.Crashed, "a traffic car crashes out of its lane");
+                LaserImpacts.Apply(new LaserImpact { Point = loose.transform.position, Normal = Vector3.back, Direction = Vector3.forward,
+                                                     Collider = looseCol, Body = looseRb, Impulse = 500f }, fx);
+                StepPhysics();
+                Assert.AreEqual(2f, trafficRb.linearVelocity.z, 0.05f, "and is pushed");
+                Assert.AreEqual(5f, looseRb.linearVelocity.z, 0.05f, "a loose body is pushed");
+                Assert.AreEqual(0, fx.ScorchCount, "bodies are not scorched");
+
+                LaserImpacts.Apply(new LaserImpact { Point = wall.transform.position, Normal = Vector3.back, Direction = Vector3.forward,
+                                                     Collider = wallCol, Body = null, Impulse = 2600f }, fx);
+                Assert.AreEqual(1, fx.ScorchCount, "static geometry is scorched");
+                Assert.AreEqual(3, fx.ImpactCount, "every hit flashes");
+            }
+            finally
+            {
+                Object.DestroyImmediate(trafficGo);
+                Object.DestroyImmediate(loose);
+                Object.DestroyImmediate(wall);
+                Object.DestroyImmediate(fx.gameObject);
+                Object.DestroyImmediate(profile);
+            }
+        }
+
+        /// <summary>A readable 2 x 2 m grid named Body_LOD0 on the car's nose (z = +2 m, facing forward).</summary>
+        static Mesh NoseGrid()
+        {
+            const int n = 21;
+            var v = new Vector3[n * n];
+            var tris = new List<int>();
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    v[y * n + x] = new Vector3(-1f + 2f * x / (n - 1), -0.2f + 2f * y / (n - 1), 2f);
+                    if (x < n - 1 && y < n - 1)
+                    {
+                        int i = y * n + x;
+                        tris.AddRange(new[] { i, i + n, i + 1, i + 1, i + n, i + n + 1 });
+                    }
+                }
+            var m = new Mesh { name = "NoseGrid", vertices = v };
+            m.SetTriangles(tris, 0);
+            m.RecalculateNormals();
+            return m;
+        }
+
+        [Test]
+        public void CarDamage_ApplyImpact_DentsAReadableBody()
+        {
+            CombatTestRig.ActivateLibrary();
+            var def = CombatTestRig.KiteDefinition();
+            var surface = CombatTestRig.DryAsphalt();
+            if (def == null || surface == null) Assert.Ignore("vehicle data assets missing");
+            var vc = VehicleFactory.Create(def, null, surface, Vector3.zero, Quaternion.identity, interpolate: false);
+            var body = new GameObject("Body_LOD0");
+            body.transform.SetParent(vc.transform, false);
+            var grid = NoseGrid();
+            body.AddComponent<MeshFilter>().sharedMesh = grid;
+            body.AddComponent<MeshRenderer>();
+            var damage = vc.gameObject.AddComponent<CarDamage>();
+            damage.Bind(vc);
+            var before = grid.vertices;
+
+            damage.ApplyImpact(new Vector3(0f, 0.8f, 2f), Vector3.forward, 0.35f);
+
+            var after = body.GetComponent<MeshFilter>().sharedMesh.vertices;
+            float deepest = 0f;
+            for (int i = 0; i < before.Length; i++) deepest = Mathf.Max(deepest, before[i].z - after[i].z);
+            Assert.Greater(deepest, 0.02f, "the body is dented inward at the hit");
+            Assert.LessOrEqual(deepest, damage.MaxDepth + 1e-4f, "never deeper than a crash dent");
+            Assert.Greater(damage.Damage01, 0f, "damage is counted");
+            Object.DestroyImmediate(vc.gameObject);
+            Object.DestroyImmediate(grid);
+        }
+
+        [Test]
+        public void CarDamage_ApplyImpact_OnACarWithoutABodyMesh_DoesNothing()
+        {
+            var def = CombatTestRig.KiteDefinition();
+            var surface = CombatTestRig.DryAsphalt();
+            if (def == null || surface == null) Assert.Ignore("vehicle data assets missing");
+            var vc = VehicleFactory.Create(def, null, surface, Vector3.zero, Quaternion.identity, interpolate: false);
+            var damage = vc.gameObject.AddComponent<CarDamage>();
+            damage.Bind(vc);
+            Assert.DoesNotThrow(() => damage.ApplyImpact(new Vector3(0f, 0.8f, 2f), Vector3.forward, 1f));
+            Assert.AreEqual(0f, damage.Damage01);
+            Object.DestroyImmediate(vc.gameObject);
+        }
+
+        [Test]
+        public void Pedestrians_Alarm_NearbyWalkersDive_FarOnesDoNot()
+        {
+            CombatTestRig.ActivateLibrary();
+            var go = new GameObject("Walkers");
+            var walkers = go.AddComponent<Pedestrians>();
+            walkers.Active = false;
+            walkers.SpawnWaitingAt(new Vector3(3f, 0f, 0f), 0f);
+            walkers.SpawnWaitingAt(new Vector3(40f, 0f, 0f), 0f);
+            Assert.AreEqual(1, walkers.Alarm(Vector3.zero, LaserImpacts.PanicRadius), "only the walker within the panic radius reacts");
+            Assert.AreEqual(0, walkers.Alarm(Vector3.zero, LaserImpacts.PanicRadius), "a walker already diving is not re-triggered");
+            Assert.AreEqual(1, walkers.AlarmsRaised);
+            Object.DestroyImmediate(go);
+        }
+
+        [Test]
+        public void Firing_NearAWalker_MakesThemPanic_ButNeverTargetsThem()
+        {
+            CombatTestRig.ActivateLibrary();
+            var go = new GameObject("Walkers");
+            var walkers = go.AddComponent<Pedestrians>();
+            walkers.Active = false;
+            using (var r = new CombatTestRig(walkers))
+            {
+                r.H.AddWall(new Vector3(0f, 2f, 25f), new Vector3(8f, 4f, 0.5f), 0f);
+                walkers.SpawnWaitingAt(new Vector3(3f, 0f, 22f), 0f);   // 3 m beside the impact point
+                r.Deploy();
+                r.Trigger.Fire = true;
+                r.Run(0.3f);
+                r.Trigger.Fire = false;
+                r.Run(0.3f);
+                Assert.Greater(r.Combat.Fx.ScorchCount, 0, "the shots hit the wall");
+                Assert.Greater(walkers.AlarmsRaised, 0, "the walker near the impact dived clear");
+                Assert.IsNull(r.Combat.Target, "walkers are never targets");
+            }
+            Object.DestroyImmediate(go);
+        }
+
+        [Test]
+        public void AutoAim_LocksOntoARivalOffCentre_AndHitsIt()
+        {
+            var def = CombatTestRig.KiteDefinition();
+            var surface = CombatTestRig.DryAsphalt();
+            if (def == null || surface == null) Assert.Ignore("vehicle data assets missing");
+            var rival = VehicleFactory.Create(def, null, surface, new Vector3(3f, 0.05f, 22f), Quaternion.identity, interpolate: false);
+            rival.ManualStepping = true;
+            Physics.SyncTransforms();
+            using (var r = new CombatTestRig(null, new List<VehicleController> { rival }))
+            {
+                var hitBodies = new List<Rigidbody>();
+                r.Combat.Impact += hit => hitBodies.Add(hit.Body);
+                r.Deploy();
+                r.Trigger.Fire = true;
+                r.Run(0.6f);
+                Assert.AreSame(rival.Body, r.Combat.Target, "the rival 8 degrees right of the nose is tracked");
+                Assert.Greater(r.Combat.Form.Turret.Yaw.localEulerAngles.y, 3f, "the turret turned toward it");
+                Assert.Contains(rival.Body, hitBodies, "and the shots land on it");
+            }
+            Object.DestroyImmediate(rival.gameObject);
+        }
+    }
+}

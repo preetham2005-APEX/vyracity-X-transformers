@@ -25,12 +25,15 @@ namespace VeyraCity.Gameplay
         CombatFxPool fx;
         TrafficSystem traffic;
         IReadOnlyList<VehicleController> rivals;
+        Pedestrians walkers;
         Action<LaserImpact> onArrived;
         bool ownsProfile;
         CombatMath.WeaponState weapon;
         Rigidbody target;
-        float aimYaw, aimPitch, scanTimer;
+        float aimYaw, aimPitch, scanTimer, sinceMuzzleAlarm = 99f;
         int barrel;
+        /// <summary>Walkers this close to a firing turret run from it, m (at most every 0.4 s).</summary>
+        const float MuzzlePanicRadius = 7f;
 
         /// <summary>When true, nothing advances on its own; the owner (a test, a harness) calls <see cref="Tick"/>.</summary>
         public bool ManualTick { get; set; }
@@ -49,15 +52,18 @@ namespace VeyraCity.Gameplay
         public event Action<LaserImpact> Impact;
 
         /// <summary>Binds the weapon to a vehicle and its transformation. Traffic and rivals are optional auto-aim
-        /// targets; without a profile the transformation's (or the code defaults) is used.</summary>
+        /// targets; walkers (optional) panic near impacts and a firing turret. Without a profile the transformation's
+        /// (or the code defaults) is used.</summary>
         public void Bind(VehicleController v, VehicleTransformation t, ICombatIntentSource s, CombatFormProfile p,
-                         TrafficSystem trafficSystem = null, IReadOnlyList<VehicleController> rivalCars = null)
+                         TrafficSystem trafficSystem = null, IReadOnlyList<VehicleController> rivalCars = null,
+                         Pedestrians pedestrians = null)
         {
             vehicle = v;
             form = t;
             source = s;
             traffic = trafficSystem;
             rivals = rivalCars;
+            walkers = pedestrians;
             if (p != null) profile = p;
             else if (t != null && t.Profile != null) profile = t.Profile;
             else if (profile == null) { profile = ScriptableObject.CreateInstance<CombatFormProfile>(); ownsProfile = true; }
@@ -86,6 +92,7 @@ namespace VeyraCity.Gameplay
             {
                 if (intent.ToggleTransform && form != null) form.Toggle();
                 weapon.Tick(dt, profile);
+                sinceMuzzleAlarm += dt;
                 bool armed = WeaponsFree && form != null && form.IsAssault && form.Turret != null;
                 Aim(dt, armed);
                 if (armed && intent.Fire && weapon.TryFire(profile)) Fire();
@@ -133,14 +140,15 @@ namespace VeyraCity.Gameplay
                 for (int i = 0; i < cars.Count; i++)
                 {
                     var c = cars[i];
-                    if (c != null && c.isActiveAndEnabled && c.TryGetComponent<Rigidbody>(out var rb)) Score(rb, from, fwd, ref best);
+                    if (c != null && c.enabled && c.gameObject.activeInHierarchy && c.TryGetComponent<Rigidbody>(out var rb))
+                        Score(rb, from, fwd, ref best);
                 }
             }
             if (rivals != null)
                 for (int i = 0; i < rivals.Count; i++)
                 {
                     var r = rivals[i];
-                    if (r != null && r != vehicle && r.isActiveAndEnabled) Score(r.Body, from, fwd, ref best);
+                    if (r != null && r != vehicle && r.enabled && r.gameObject.activeInHierarchy) Score(r.Body, from, fwd, ref best);
                 }
             if (target != null && (!Cast(from, target.worldCenterOfMass - from, profile.RangeMetres, out var hit) || hit.rigidbody != target))
                 target = null;   // something is in the way
@@ -178,6 +186,11 @@ namespace VeyraCity.Gameplay
             }
             fx.Launch(origin, end, hasHit, impact);
             fx.Muzzle(origin, dir);
+            if (walkers != null && sinceMuzzleAlarm >= 0.4f && walkers.enabled && walkers.gameObject.activeInHierarchy)
+            {
+                walkers.Alarm(origin, MuzzlePanicRadius);   // people near a firing car run from it
+                sinceMuzzleAlarm = 0f;
+            }
             ShotsFired++;
             Fired?.Invoke(this);
         }
@@ -204,7 +217,7 @@ namespace VeyraCity.Gameplay
 
         void OnArrived(LaserImpact hit)
         {
-            LaserImpacts.Apply(hit, fx);
+            LaserImpacts.Apply(hit, fx, walkers);
             Impact?.Invoke(hit);
         }
 

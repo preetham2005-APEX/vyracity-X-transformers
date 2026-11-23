@@ -77,11 +77,28 @@ namespace VeyraCity.Gameplay
             for (int i = 0; i < c.contactCount; i++) { var cp = c.GetContact(i); point += cp.point; normal += cp.normal; }
             point /= c.contactCount;
             normal = normal.sqrMagnitude > 1e-6f ? normal.normalized : -v.transform.forward;
-            float radius = Mathf.Clamp(0.35f + dv * 0.045f, 0.35f, 0.9f);
+            DentAt(point, normal, dv, 1f);
+        }
+
+        /// <summary>
+        /// Damage from outside the contact path (a weapon hit): a smaller dent at <paramref name="point"/>, where the body
+        /// surface faces <paramref name="outward"/>; <paramref name="strength"/> 0..1 maps to a 2.5..12 m/s hit. Same
+        /// damage zones, glass cracking and debris as a collision. A car without a readable body mesh is left as it is.
+        /// </summary>
+        public void ApplyImpact(Vector3 point, Vector3 outward, float strength)
+        {
+            if (car == null || bodies.Count == 0 || outward.sqrMagnitude < 1e-6f) return;
+            DentAt(point, -outward.normalized, Mathf.Lerp(Threshold, 12f, Mathf.Clamp01(strength)), 0.6f);
+        }
+
+        /// <summary>One dent: <paramref name="normal"/> points into the body, <paramref name="dv"/> is the hit's speed change.</summary>
+        void DentAt(Vector3 point, Vector3 normal, float dv, float radiusScale)
+        {
+            float radius = Mathf.Clamp(0.35f + dv * 0.045f, 0.35f, 0.9f) * radiusScale;
             float depth = Mathf.Min(MaxDepth, dv * 0.013f);
             foreach (var b in bodies) Dent(b, point, normal, radius, depth);
             Damage01 = Mathf.Clamp01(Damage01 + dv / 60f);
-            var z = ZoneOf(v, point);
+            var z = ZoneOf(car, point);
             zones[(int)z] = Mathf.Clamp01(zones[(int)z] + dv / 30f);
             CrackGlass();
             Burst(point, -normal, dv);

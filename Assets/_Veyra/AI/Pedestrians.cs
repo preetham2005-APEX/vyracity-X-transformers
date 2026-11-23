@@ -313,6 +313,56 @@ namespace VeyraCity.AI
             return true;
         }
 
+        /// <summary>Walkers that reacted to <see cref="Alarm"/> since the start (diagnostics, tests).</summary>
+        public int AlarmsRaised { get; private set; }
+
+        /// <summary>
+        /// Panic: walkers within <paramref name="radius"/> of a danger point (a weapon impact, a firing car) dive away from
+        /// it with the same run-and-dive they use to clear a fast car. Nobody is ever hurt (walkers are never run over or
+        /// shot). Allocation-free. Returns how many reacted.
+        /// </summary>
+        public int Alarm(Vector3 point, float radius)
+        {
+            int n = 0;
+            float r2 = radius * radius;
+            for (int i = 0; i < live.Count; i++)
+            {
+                var p = live[i];
+                if (p.Root == null || p.DodgeTime > 0.3f) continue;   // already diving
+                Vector3 rel = p.Root.position - point;
+                rel.y = 0f;
+                if (rel.sqrMagnitude > r2) continue;
+                Vector3 away = rel.sqrMagnitude > 1e-4f ? rel.normalized : p.Root.forward;
+                p.DodgeVel = away * 6.5f;
+                p.DodgeTime = 1.4f;
+                n++;
+            }
+            AlarmsRaised += n;
+            return n;
+        }
+
+        /// <summary>Places a waiting walker at a ground point (review harnesses and tests; in play they spawn themselves).</summary>
+        public Transform SpawnWaitingAt(Vector3 position, float yaw)
+        {
+            var p = pool.Count > 0 ? pool.Pop() : Create();
+            Dress(p);
+            p.Idle = true;
+            p.Stroll = false;
+            p.IdlePos = position;
+            p.IdleYaw = yaw;
+            p.Road = -1;
+            p.Phase = 0f;
+            p.Speed = 0f;
+            p.DodgeTime = 0f;
+            p.DodgeOffset = Vector3.zero;
+            p.PendingDt = 0f;
+            p.Slot = 0;
+            p.Go.SetActive(true);
+            live.Add(p);
+            Step(p, 0f);
+            return p.Root;
+        }
+
         void TrySpawn(Vector3 focus)
         {
             // building a new figure (13 objects) is the costly part: one per 0.25 s, pooled walkers any time (iteration 9)

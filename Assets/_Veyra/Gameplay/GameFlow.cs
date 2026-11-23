@@ -1154,7 +1154,7 @@ namespace VeyraCity.Gameplay
             playerForm = player.gameObject.AddComponent<VehicleTransformation>();
             playerForm.Bind(player, db.CombatForm);
             playerCombat = player.gameObject.AddComponent<VehicleCombatSystem>();
-            playerCombat.Bind(player, playerForm, input, db.CombatForm, traffic);
+            playerCombat.Bind(player, playerForm, input, db.CombatForm, traffic, null, GetComponentInChildren<Pedestrians>());
             if (player.TryGetComponent<CarLampFX>(out var playerLamps)) playerLamps.AddRealLights();   // headlight pool on the road, tail/brake spill behind
             hud.Bind(player, playerNitro, playerDrift);
             hud.BrakeHeat = detailFx.Heat01;   // per-wheel brake temperature on the cluster

@@ -239,11 +239,29 @@ namespace VeyraCity.AI
             TimeSinceContact = 0f;
             if (Crashed) return;
             if (c.impulse.magnitude < 900f && c.rigidbody == null) return;
+            Crash();
+        }
+
+        /// <summary>Leaves the lane: from here the car is a loose body carrying its driving speed (expires after 10 s).</summary>
+        void Crash()
+        {
+            if (rb == null) rb = GetComponent<Rigidbody>();
             Crashed = true;
             crashedTime = 0f;
             var v = Forward * speed;
             rb.isKinematic = false;
             rb.linearVelocity = v;
+        }
+
+        /// <summary>
+        /// A hit from outside the contact path (a weapon shot): the car crashes out of its lane exactly as in a
+        /// collision, then takes <paramref name="impulse"/> (N·s) at <paramref name="point"/>.
+        /// </summary>
+        public void Hit(Vector3 point, Vector3 impulse)
+        {
+            TimeSinceContact = 0f;
+            if (!Crashed) Crash();
+            rb.AddForceAtPosition(impulse, point, ForceMode.Impulse);
         }
 
         void OnCollisionStay(Collision c) => TimeSinceContact = 0f;

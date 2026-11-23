@@ -1,14 +1,7 @@
-using System;
 using NUnit.Framework;
-using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools.Constraints;
-using VeyraCity.Assists;
-using VeyraCity.Core;
-using VeyraCity.EditorTools;
 using VeyraCity.Gameplay;
-using VeyraCity.VehiclePhysics;
-using VeyraCity.World;
 using Is = UnityEngine.TestTools.Constraints.Is;   // Unity's Is extends NUnit's with AllocatingGCMemory
 using Object = UnityEngine.Object;
 
@@ -21,77 +14,6 @@ namespace VeyraCity.Tests
     /// </summary>
     public class CombatSystemTests
     {
-        const string KiteDef = "Assets/_Veyra/Data/Vehicles/Kite_Stock_RWD.asset";
-        const string CasualPreset = "Assets/_Veyra/Data/Assists/Casual.asset";
-        const string Asphalt = "Assets/_Veyra/Data/Surfaces/dry_asphalt.asset";
-
-        sealed class FakeTrigger : ICombatIntentSource
-        {
-            public bool Fire, Toggle;
-
-            public CombatIntent ReadCombatIntent()
-            {
-                var i = new CombatIntent { ToggleTransform = Toggle, Fire = Fire };
-                Toggle = false;
-                return i;
-            }
-        }
-
-        sealed class Rig : IDisposable
-        {
-            public readonly VehicleTestHarness H;
-            public readonly CombatFormProfile Profile;
-            public readonly VehicleTransformation Form;
-            public readonly VehicleCombatSystem Combat;
-            public readonly FakeTrigger Trigger = new FakeTrigger();
-
-            public Rig()
-            {
-                var def = AssetDatabase.LoadAssetAtPath<VehicleDefinition>(KiteDef);
-                var preset = AssetDatabase.LoadAssetAtPath<AssistPreset>(CasualPreset);
-                var surface = AssetDatabase.LoadAssetAtPath<SurfaceDefinition>(Asphalt);
-                if (def == null || preset == null || surface == null) Assert.Ignore("vehicle data assets missing");
-                // the game activates the material library from its scene; the test scene has none
-                var lib = AssetDatabase.LoadAssetAtPath<VeyraMaterialLibrary>(VeyraMaterialFactory.LibraryPath);
-                Assert.IsNotNull(lib, VeyraMaterialFactory.LibraryPath + " is missing (Veyra/Materials/Build Material Library)");
-                VeyraMaterialLibrary.Activate(lib, null);
-                H = VehicleTestHarness.Create(def, preset, surface, 100f);
-                H.Settle();
-                Profile = ScriptableObject.CreateInstance<CombatFormProfile>();
-                Form = H.Vehicle.gameObject.AddComponent<VehicleTransformation>();
-                Form.ManualTick = true;
-                Form.Bind(H.Vehicle, Profile);
-                Combat = H.Vehicle.gameObject.AddComponent<VehicleCombatSystem>();
-                Combat.ManualTick = true;
-                Combat.Bind(H.Vehicle, Form, Trigger, Profile);
-            }
-
-            public void Run(float seconds)
-            {
-                int n = H.StepsFor(seconds);
-                for (int i = 0; i < n; i++)
-                {
-                    Combat.Tick(H.Dt);
-                    Form.Tick(H.Dt);
-                    H.Step();
-                }
-            }
-
-            public void Deploy()
-            {
-                Trigger.Toggle = true;
-                Run(Profile.DeploySeconds + 0.2f);
-                Assert.IsTrue(Form.IsAssault, "deployed");
-            }
-
-            public void Dispose()
-            {
-                if (Combat != null && Combat.Fx != null) Object.DestroyImmediate(Combat.Fx.gameObject);
-                H.Dispose();
-                Object.DestroyImmediate(Profile);
-            }
-        }
-
         [Test]
         public void WeaponState_FiresAtTheRate_RunsDry_ThenRecharges()
         {
@@ -129,7 +51,7 @@ namespace VeyraCity.Tests
         [Test]
         public void Weapon_FiresOnlyInTheAssaultForm()
         {
-            using (var r = new Rig())
+            using (var r = new CombatTestRig())
             {
                 r.Trigger.Fire = true;
                 r.Run(0.5f);
@@ -144,7 +66,7 @@ namespace VeyraCity.Tests
         [Test]
         public void Shot_PushesALooseBody()
         {
-            using (var r = new Rig())
+            using (var r = new CombatTestRig())
             {
                 var box = new GameObject("Target");
                 box.transform.position = new Vector3(0f, 1.5f, 15f);
@@ -168,7 +90,7 @@ namespace VeyraCity.Tests
         [Test]
         public void Shot_OnAWall_LeavesAScorchMark()
         {
-            using (var r = new Rig())
+            using (var r = new CombatTestRig())
             {
                 r.H.AddWall(new Vector3(0f, 2f, 20f), new Vector3(8f, 4f, 0.5f), 0f);
                 r.Deploy();
@@ -184,7 +106,7 @@ namespace VeyraCity.Tests
         [Test]
         public void SustainedFire_AllocatesNothing()
         {
-            using (var r = new Rig())
+            using (var r = new CombatTestRig())
             {
                 r.H.AddWall(new Vector3(0f, 2f, 20f), new Vector3(8f, 4f, 0.5f), 0f);
                 r.Deploy();
