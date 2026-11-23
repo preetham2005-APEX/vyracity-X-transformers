@@ -96,6 +96,7 @@ namespace VeyraCity.Gameplay
         CareerEvent currentCareer;
         Chapter currentChapter;
         bool paused;
+        string testDriveCar;   // CB 3.1: the catalog car F5 put the player in (free roam); null = the save's own car
         float saveTimer;
         Transform garageRoot;
         GameObject garageDisplay;
@@ -166,6 +167,7 @@ namespace VeyraCity.Gameplay
             input.PausePressed += OnPausePressed;
             input.CameraCyclePressed += () => { if (chaseCamera != null && chaseCamera.enabled) chaseCamera.Cycle(); };
             input.ResetPressed += OnResetPressed;
+            input.NextVehiclePressed += OnNextVehiclePressed;   // CB 3.1: F5 test drive in free roam (Development builds)
             hud = gameObject.AddComponent<HudController>();
             worldMap = gameObject.AddComponent<WorldMap>();   // full-screen map on M / gamepad View
             gameObject.AddComponent<WaterSurface>();          // round-2 water on the sea, river and reservoir
@@ -1275,6 +1277,7 @@ namespace VeyraCity.Gameplay
             playerDrift = null;
             playerForm = null;
             playerCombat = null;
+            testDriveCar = null;
         }
 
         void SetPlayerAutopilot(bool on)
@@ -1541,6 +1544,40 @@ namespace VeyraCity.Gameplay
             if (paused || player == null) return;
             if (Current == State.Race && race.Player != null && (race.State == RaceSession.Phase.Racing)) race.Respawn(race.Player);
             else if (Current == State.FreeRoam) ResetToRoad();
+        }
+
+        /// <summary>
+        /// CB 3.1 (Editor and Development builds): F5 in free roam swaps the player into the next drivable catalog car at
+        /// the same spot, owned or not, so any car can be tried without the career. The save keeps the player's own car.
+        /// </summary>
+        void OnNextVehiclePressed()
+        {
+            if (!Debug.isDebugBuild || paused || menu.AnyOpen || player == null || Current != State.FreeRoam) return;
+            string next = NextCarId(db.Cars, testDriveCar ?? save.CurrentCar);
+            if (next == null) return;
+            var t = player.transform;
+            var fwd = Vector3.ProjectOnPlane(t.forward, Vector3.up);
+            if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;   // nose straight down or up
+            var pos = t.position;
+            pos.y = WorldData.GroundHeight(pos + Vector3.up * 3f, pos.y) + 0.5f;
+            string own = save.CurrentCar;
+            save.CurrentCar = next;   // SpawnPlayer builds the car named here
+            SpawnPlayer(new Pose(pos, Quaternion.LookRotation(fwd)));
+            save.CurrentCar = own;
+            testDriveCar = next;
+            hud.ShowToast(db.Car(next).Name + "  (F5: next car)", UIKit.Good);
+        }
+
+        /// <summary>The drivable catalog car after <paramref name="current"/>, wrapping round; AI-only and model-less entries are skipped.</summary>
+        public static string NextCarId(CarEntry[] cars, string current)
+        {
+            int start = Array.FindIndex(cars, c => c.Id == current);
+            for (int k = 1; k <= cars.Length; k++)
+            {
+                var c = cars[(start + k + cars.Length) % cars.Length];
+                if (c.Definition != null && c.Model != null && !c.AIOnly) return c.Id;
+            }
+            return null;
         }
 
         void ResetToRoad()
