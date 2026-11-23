@@ -11,7 +11,8 @@ namespace VeyraCity.Tests
     /// <summary>
     /// CB 2.4: what a laser hit does. A traffic car crashes out of its lane and is pushed; a static collider is scorched
     /// and a loose body pushed; a car with a readable body is dented (and a car without one is left alone); walkers near
-    /// an impact dive clear while far ones do not, and nobody is a target; the auto-aim locks onto a rival off-centre.
+    /// an impact dive clear while far ones do not; the auto-aim locks onto a rival off-centre but never onto a walker.
+    /// CB 3.2: a walker the shot meets is knocked down, lies still, and returns to the pool.
     /// </summary>
     public class CombatImpactTests
     {
@@ -193,7 +194,65 @@ namespace VeyraCity.Tests
                 r.Run(0.3f);
                 Assert.Greater(r.Combat.Fx.ScorchCount, 0, "the shots hit the wall");
                 Assert.Greater(walkers.AlarmsRaised, 0, "the walker near the impact dived clear");
-                Assert.IsNull(r.Combat.Target, "walkers are never targets");
+                Assert.IsNull(r.Combat.Target, "walkers are never auto-aim targets");
+                Assert.AreEqual(0, walkers.KnockedDown, "a walker beside the line of fire is not hit");
+            }
+            Object.DestroyImmediate(go);
+        }
+
+        [Test]
+        public void Pedestrians_Raycast_FindsTheWalkerInLine_AndKnockDownReturnsThemToThePool()
+        {
+            CombatTestRig.ActivateLibrary();
+            var go = new GameObject("Walkers");
+            var walkers = go.AddComponent<Pedestrians>();
+            walkers.Active = false;
+            try
+            {
+                var inLine = walkers.SpawnWaitingAt(new Vector3(0f, 0f, 20f), 0f);
+                walkers.SpawnWaitingAt(new Vector3(3f, 0f, 20f), 0f);
+                var eye = new Vector3(0f, 1.2f, 0f);
+                Assert.IsTrue(walkers.Raycast(eye, Vector3.forward, 100f, out float d, out int w), "the walker in line is met");
+                Assert.AreEqual(19.7f, d, 0.02f, "at the front of their body");
+                Assert.IsFalse(walkers.Raycast(eye, Vector3.forward, 15f, out _, out _), "out of reach");
+                Assert.IsFalse(walkers.Raycast(new Vector3(0f, 2.5f, 0f), Vector3.forward, 100f, out _, out _), "over their head");
+
+                Assert.IsTrue(walkers.KnockDown(w, eye + Vector3.forward * d, Vector3.forward * 5f), "knocked down");
+                Assert.IsFalse(walkers.KnockDown(w, eye + Vector3.forward * d, Vector3.forward * 5f), "not twice");
+                Assert.AreEqual(1, walkers.KnockedDown);
+                Assert.IsFalse(walkers.Raycast(eye, Vector3.forward, 100f, out _, out _), "a downed walker is not met again");
+                Assert.AreEqual(1, walkers.Alarm(new Vector3(0f, 0f, 20f), 5f), "only the standing walker dives; the downed one is skipped");
+
+                walkers.StepDowned(0.4f);
+                Assert.Greater(Vector3.Angle(inLine.up, Vector3.up), 80f, "they fall flat");
+                Assert.Greater(inLine.position.z, 20.5f, "thrown along the shot");
+                for (int i = 0; i < 40; i++) walkers.StepDowned(0.1f);
+                Assert.IsFalse(inLine.gameObject.activeSelf, "after about 3.6 s they are back in the pool");
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
+        [Test]
+        public void Firing_AtAWalkerInLine_KnocksThemDown_ButAutoAimIgnoresThem()
+        {
+            CombatTestRig.ActivateLibrary();
+            var go = new GameObject("Walkers");
+            var walkers = go.AddComponent<Pedestrians>();
+            walkers.Active = false;
+            using (var r = new CombatTestRig(walkers))
+            {
+                r.H.AddWall(new Vector3(0f, 2f, 40f), new Vector3(8f, 4f, 0.5f), 0f);
+                var person = walkers.SpawnWaitingAt(new Vector3(0f, 0f, 25f), 180f);   // in the line of fire, facing the car
+                r.Deploy();
+                r.Trigger.Fire = true;
+                r.Run(0.3f);
+                r.Trigger.Fire = false;
+                r.Run(0.3f);
+                walkers.StepDowned(0.5f);
+                Assert.AreEqual(1, walkers.KnockedDown, "the walker in the line of fire is knocked down");
+                Assert.Greater(Vector3.Angle(person.up, Vector3.up), 60f, "and falls");
+                Assert.Greater(r.Combat.Fx.ScorchCount, 0, "the next shots pass on to the wall");
+                Assert.IsNull(r.Combat.Target, "walkers are never auto-aim targets");
             }
             Object.DestroyImmediate(go);
         }

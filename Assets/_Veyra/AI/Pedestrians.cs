@@ -12,6 +12,8 @@ namespace VeyraCity.AI
     /// arterial and service roads around the player. Procedural low-poly figures (no third-party models): torso, hips, head,
     /// hair, arms and legs with a walk cycle, varied heights, builds and clothing colours. They stroll along the pavement,
     /// turn at the end of the block, and dive clear of a fast car heading at them (Need for Speed style: never run over).
+    /// CB 3.2: a laser shot that meets a walker (<see cref="Raycast"/>, no colliders) knocks them down: thrown along the
+    /// shot, they fall flat, lie still for about 3 s, then sink away into the pool (<see cref="KnockDown"/>; non-graphic).
     /// Pooled; anchors are precomputed every 12 m of pavement in a 100 m grid. Materials: a small palette of
     /// <see cref="RuntimeMaterials.NewLit"/> copies shared by every walker (SRP-batched, no property blocks).
     /// </summary>
@@ -58,6 +60,11 @@ namespace VeyraCity.AI
             public float CrossT, CrossCooldown;
             public int Slot;
             public Vector3 DodgeVel, DodgeOffset;
+            public int Index;              // CB 3.2: stable handle into `all` (Raycast / KnockDown)
+            public bool Down;              // knocked down by a laser hit
+            public float DownTime;
+            public Vector3 DownPos, DownVel;
+            public Quaternion DownFrom, DownTo;
             // world iteration 16: strolling round a plaza fountain (ring between the benches and the planters)
             public bool Stroll;
             public Vector3 StrollC;
@@ -70,6 +77,7 @@ namespace VeyraCity.AI
         readonly Dictionary<long, List<int>> grid = new Dictionary<long, List<int>>();
         readonly List<Ped> live = new List<Ped>();
         readonly Stack<Ped> pool = new Stack<Ped>();
+        readonly List<Ped> all = new List<Ped>();   // every walker ever created, by Ped.Index
         readonly List<int> candidates = new List<int>();
         static Mesh box, sphere, canopy, torsoMesh, limbMesh, hipsMesh, shoeMesh;
         static Material[] shirtMats, trouserMats, skinMats, hairMats, umbrellaMats;
@@ -168,12 +176,14 @@ namespace VeyraCity.AI
                 var p = live[i];
                 float d2 = (p.Root.position - focus).sqrMagnitude;
                 if (d2 > DespawnRadius * DespawnRadius) { Recycle(p); live.RemoveAt(i); continue; }
+                if (p.Down) continue;   // StepDowned moves them
                 // iteration 8: walkers beyond 80 m update every third frame (same motion, a third of the cost)
                 p.PendingDt += dt;
                 if (d2 > 80f * 80f && (frame + p.Slot) % 3 != 0) continue;
                 Step(p, p.PendingDt);
                 p.PendingDt = 0f;
             }
+            StepDowned(dt);
             spawnTimer -= dt;
             createCooldown -= dt;
             // world iteration 4: after a teleport (map jump, respawn, review camera) fill the new street at once from the pool,
@@ -318,8 +328,8 @@ namespace VeyraCity.AI
 
         /// <summary>
         /// Panic: walkers within <paramref name="radius"/> of a danger point (a weapon impact, a firing car) dive away from
-        /// it with the same run-and-dive they use to clear a fast car. Nobody is ever hurt (walkers are never run over or
-        /// shot). Allocation-free. Returns how many reacted.
+        /// it with the same run-and-dive they use to clear a fast car (walkers are never run over; only a laser shot that
+        /// meets one knocks them down, <see cref="KnockDown"/>). Allocation-free. Returns how many reacted.
         /// </summary>
         public int Alarm(Vector3 point, float radius)
         {
@@ -328,7 +338,7 @@ namespace VeyraCity.AI
             for (int i = 0; i < live.Count; i++)
             {
                 var p = live[i];
-                if (p.Root == null || p.DodgeTime > 0.3f) continue;   // already diving
+                if (p.Root == null || p.Down || p.DodgeTime > 0.3f) continue;   // down, or already diving
                 Vector3 rel = p.Root.position - point;
                 rel.y = 0f;
                 if (rel.sqrMagnitude > r2) continue;
@@ -339,6 +349,92 @@ namespace VeyraCity.AI
             }
             AlarmsRaised += n;
             return n;
+        }
+
+        /// <summary>Walkers knocked down since the start (diagnostics, tests).</summary>
+        public int KnockedDown { get; private set; }
+        const float WalkerRadius = 0.3f, FallSeconds = 0.35f, DownSeconds = 3.6f, SinkSeconds = 0.5f;
+
+        /// <summary>
+        /// CB 3.2: the nearest standing walker that the line from <paramref name="origin"/> along unit
+        /// <paramref name="dir"/> meets within <paramref name="maxDistance"/>, each walker an upright cylinder of
+        /// <see cref="WalkerRadius"/> and their height. No colliders: car wheels raycast every layer, so a solid walker
+        /// would be driven over. Downed walkers are skipped. Allocation-free.
+        /// </summary>
+        public bool Raycast(Vector3 origin, Vector3 dir, float maxDistance, out float distance, out int walker)
+        {
+            distance = maxDistance;
+            walker = -1;
+            float a = dir.x * dir.x + dir.z * dir.z;
+            if (a < 1e-6f) return false;   // straight up or down
+            for (int i = 0; i < live.Count; i++)
+            {
+                var p = live[i];
+                if (p.Down || p.Root == null) continue;
+                Vector3 feet = p.Root.position;
+                float fx = origin.x - feet.x, fz = origin.z - feet.z;
+                float b = 2f * (fx * dir.x + fz * dir.z);
+                float c = fx * fx + fz * fz - WalkerRadius * WalkerRadius;
+                float disc = b * b - 4f * a * c;
+                if (disc < 0f) continue;
+                float root = Mathf.Sqrt(disc);
+                if (-b + root < 0f) continue;   // wholly behind the origin
+                float t = Mathf.Max(0f, (-b - root) / (2f * a));
+                if (t >= distance) continue;
+                float y = origin.y + dir.y * t - feet.y;
+                if (y < 0f || y > p.Height) continue;   // under the feet or over the head
+                distance = t;
+                walker = p.Index;
+            }
+            return walker >= 0;
+        }
+
+        /// <summary>
+        /// CB 3.2: a laser hit throws walker <paramref name="walker"/> (from <see cref="Raycast"/>) along
+        /// <paramref name="throwVelocity"/>; they fall flat, lie still, then sink away and return to the pool after
+        /// <see cref="DownSeconds"/>. False if the walker is gone, already down, or no longer near
+        /// <paramref name="point"/> (pooled and respawned while the bolt flew). Allocation-free.
+        /// </summary>
+        public bool KnockDown(int walker, Vector3 point, Vector3 throwVelocity)
+        {
+            if (walker < 0 || walker >= all.Count) return false;
+            var p = all[walker];
+            if (p.Down || p.Root == null || !p.Go.activeSelf) return false;
+            Vector3 rel = p.Root.position - point;
+            rel.y = 0f;
+            if (rel.sqrMagnitude > 2f * 2f) return false;
+            Vector3 flat = new Vector3(throwVelocity.x, 0f, throwVelocity.z);
+            Vector3 dir = flat.sqrMagnitude > 1e-4f ? flat.normalized : -p.Root.forward;
+            p.Down = true;
+            p.DownTime = 0f;
+            p.DownPos = p.Root.position;
+            p.DownVel = flat;
+            p.DownFrom = p.Root.rotation;
+            // topple about the feet: the head swings along the shot
+            p.DownTo = Quaternion.AngleAxis(90f, Vector3.Cross(Vector3.up, dir)) * Quaternion.Euler(0f, p.Root.eulerAngles.y, 0f);
+            p.DodgeTime = 0f;
+            if (p.Umbrella.gameObject.activeSelf) p.Umbrella.gameObject.SetActive(false);
+            KnockedDown++;
+            return true;
+        }
+
+        /// <summary>Moves knocked-down walkers (fall, slide to a stop, lie still, sink) and returns finished ones to the
+        /// pool. Called every frame; tests call it directly. Allocation-free.</summary>
+        public void StepDowned(float dt)
+        {
+            for (int i = live.Count - 1; i >= 0; i--)
+            {
+                var p = live[i];
+                if (!p.Down) continue;
+                p.DownTime += dt;
+                if (p.DownTime >= DownSeconds) { Recycle(p); live.RemoveAt(i); continue; }
+                float fall = Mathf.Clamp01(p.DownTime / FallSeconds);
+                p.Root.rotation = Quaternion.Slerp(p.DownFrom, p.DownTo, fall * fall);
+                p.DownPos += p.DownVel * dt;
+                p.DownVel *= Mathf.Exp(-dt * 4f);
+                float sink = Mathf.Max(0f, p.DownTime - (DownSeconds - SinkSeconds)) * 0.8f;
+                p.Root.position = p.DownPos + Vector3.up * (0.12f * fall - sink);   // lift the lying body out of the ground
+            }
         }
 
         /// <summary>Places a waiting walker at a ground point (review harnesses and tests; in play they spawn themselves).</summary>
@@ -618,7 +714,8 @@ namespace VeyraCity.AI
         Ped Create()
         {
             Ensure();
-            var p = new Ped();
+            var p = new Ped { Index = all.Count };
+            all.Add(p);
             p.Go = new GameObject("Pedestrian");
             p.Go.transform.SetParent(transform, false);
             p.Root = p.Go.transform;
@@ -723,6 +820,7 @@ namespace VeyraCity.AI
         void Recycle(Ped p)
         {
             if (p?.Go == null) return;
+            p.Down = false;
             p.Go.SetActive(false);
             pool.Push(p);
         }

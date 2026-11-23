@@ -1152,7 +1152,7 @@ namespace VeyraCity.Gameplay
             player.gameObject.AddComponent<NitroBurstFX>().Bind(player, playerNitro, chaseCamera);   // perfect/overdrive nitro burst
             var detailFx = player.gameObject.AddComponent<CarDetailFX>();
             detailFx.Bind(player, playerNitro);   // glowing brake discs, nitro / brake light streaks
-            // CB 2.3: assault form (X / D-pad down) and laser weapon (F / left mouse / gamepad X); pedestrians are never targeted
+            // CB 2.3: assault form (X / D-pad down) and laser weapon (F / left mouse / gamepad X); the auto-aim never picks pedestrians, a walker a shot meets is knocked down (CB 3.2)
             playerForm = player.gameObject.AddComponent<VehicleTransformation>();
             playerForm.Bind(player, db.CombatForm);
             playerCombat = player.gameObject.AddComponent<VehicleCombatSystem>();

@@ -12,9 +12,10 @@ namespace VeyraCity.Gameplay
     /// goes to <see cref="VehicleTransformation"/>; in the assault form a held trigger fires hitscan shots from the
     /// roof turret's alternating barrels at <see cref="CombatFormProfile.ShotsPerSecond"/>, paid from a bounded energy
     /// cell. A 10 Hz auto-aim picks the traffic car or rival nearest the centre of a cone ahead (with line of sight) and
-    /// slews the turret to it; without a target it fires straight ahead. A shot's hit lands when its visible bolt
-    /// arrives (<see cref="CombatFxPool"/>) and is applied by <see cref="LaserImpacts"/>. Pedestrians are never
-    /// targeted. Allocation-free after <see cref="Bind"/>; the cost is reported to <see cref="FrameCost"/> as "Combat".
+    /// slews the turret to it; without a target it fires ahead, dipped <see cref="CombatFormProfile.RestDepressionDeg"/>.
+    /// A shot's hit lands when its visible bolt arrives (<see cref="CombatFxPool"/>) and is applied by
+    /// <see cref="LaserImpacts"/>. The auto-aim never picks pedestrians, but a walker the shot meets is knocked down
+    /// (CB 3.2). Allocation-free after <see cref="Bind"/>; the cost is reported to <see cref="FrameCost"/> as "Combat".
     /// </summary>
     public sealed class VehicleCombatSystem : MonoBehaviour
     {
@@ -115,7 +116,7 @@ namespace VeyraCity.Gameplay
                     FindTarget(turret.Pitch.position);
                 }
             }
-            float wantYaw = 0f, wantPitch = 0f;
+            float wantYaw = 0f, wantPitch = profile.RestDepressionDeg;
             if (target != null)
             {
                 var a = CombatMath.AimAngles(vehicle.transform.rotation, turret.Pitch.position, target.worldCenterOfMass);
@@ -184,9 +185,22 @@ namespace VeyraCity.Gameplay
                     Impulse = profile.ImpulseNs, Damage = profile.DamageStrength, Shooter = vehicle,
                 };
             }
+            bool people = walkers != null && walkers.enabled && walkers.gameObject.activeInHierarchy;
+            // CB 3.2: a walker in front of whatever the ray met takes the shot
+            if (people && walkers.Raycast(origin, dir, hasHit ? Vector3.Distance(origin, h.point) : profile.RangeMetres,
+                                          out float walkerDistance, out int walker))
+            {
+                end = origin + dir * walkerDistance;
+                impact = new LaserImpact
+                {
+                    Point = end, Normal = -dir, Direction = dir, HitWalker = true, Walker = walker,
+                    Impulse = profile.ImpulseNs, Damage = profile.DamageStrength, Shooter = vehicle,
+                };
+                hasHit = true;
+            }
             fx.Launch(origin, end, hasHit, impact);
             fx.Muzzle(origin, dir);
-            if (walkers != null && sinceMuzzleAlarm >= 0.4f && walkers.enabled && walkers.gameObject.activeInHierarchy)
+            if (people && sinceMuzzleAlarm >= 0.4f)
             {
                 walkers.Alarm(origin, MuzzlePanicRadius);   // people near a firing car run from it
                 sinceMuzzleAlarm = 0f;
