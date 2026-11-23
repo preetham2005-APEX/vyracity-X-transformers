@@ -1,36 +1,43 @@
 using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using VeyraCity.Core;
 using VeyraCity.VehiclePhysics;
 
 namespace VeyraCity.Input
 {
     /// <summary>
-    /// Player driving input through the Unity Input System (keyboard and gamepad together).
-    /// Produces <see cref="DriverIntent"/>; never touches the vehicle directly.
+    /// Player driving input through the Unity Input System (keyboard, mouse and gamepad together).
+    /// Produces <see cref="DriverIntent"/> and <see cref="CombatIntent"/>; never touches the vehicle directly.
     /// </summary>
     [DefaultExecutionOrder(-100)]
-    public sealed class PlayerDriverInput : MonoBehaviour, IDriverIntentSource
+    public sealed class PlayerDriverInput : MonoBehaviour, IDriverIntentSource, ICombatIntentSource
     {
         public enum DeviceKind { Keyboard, Gamepad }
 
         InputActionAsset asset;
         InputAction steer, throttle, brake, handbrake, nitro, lookBack, cameraCycle, shiftUp, shiftDown, reset, pause;
+        InputAction transformToggle, fireWeapon;
         InputAction telemetry, nextVehicle, toggleAssists, recordTelemetry;
         readonly DriverInputFilter filter = new DriverInputFilter();
 
         float throttleOut, brakeOut, handbrakeOut;
-        bool nitroHeld, pendingShiftUp, pendingShiftDown;
+        bool nitroHeld, pendingShiftUp, pendingShiftDown, pendingTransform;
 
         public DriverInputFilter Filter => filter;
         public InputActionAsset Actions => asset;
         public DeviceKind LastDevice { get; private set; } = DeviceKind.Keyboard;
         public bool LookBackHeld { get; private set; }
+        /// <summary>The weapon trigger is held this frame (keyboard F, left mouse button, gamepad West).</summary>
+        public bool FireHeld { get; private set; }
         public float Steer => filter.Steer;
         public float Throttle => throttleOut;
         public float Brake => brakeOut;
 
         public event Action CameraCyclePressed, ResetPressed, PausePressed;
+        /// <summary>The transformation toggle was pressed (keyboard X, gamepad D-pad up). For prompts and audio;
+        /// the combat system reads the toggle through <see cref="ReadCombatIntent"/>.</summary>
+        public event Action TransformPressed;
         public event Action TelemetryPressed, NextVehiclePressed, ToggleAssistsPressed, RecordTelemetryPressed;
         public event Action<DeviceKind> DeviceChanged;
 
@@ -51,6 +58,8 @@ namespace VeyraCity.Input
             shiftDown = d.FindAction("ShiftDown", true);
             reset = d.FindAction("Reset", true);
             pause = d.FindAction("Pause", true);
+            transformToggle = d.FindAction("Transform", true);
+            fireWeapon = d.FindAction("FireWeapon", true);
             var dbg = asset.FindActionMap("Debug", true);
             telemetry = dbg.FindAction("Telemetry", true);
             nextVehicle = dbg.FindAction("NextVehicle", true);
@@ -83,6 +92,14 @@ namespace VeyraCity.Input
             handbrakeOut = handbrake.IsPressed() ? 1f : 0f;
             nitroHeld = nitro.IsPressed();
             LookBackHeld = lookBack.IsPressed();
+            FireHeld = fireWeapon.IsPressed();
+            if (FireHeld) TrackDevice(fireWeapon);
+            if (transformToggle.WasPressedThisFrame())
+            {
+                pendingTransform = true;
+                TrackDevice(transformToggle);
+                TransformPressed?.Invoke();
+            }
 
             if (shiftUp.WasPressedThisFrame()) pendingShiftUp = true;
             if (shiftDown.WasPressedThisFrame()) pendingShiftDown = true;
@@ -108,6 +125,13 @@ namespace VeyraCity.Input
                 ShiftDown = pendingShiftDown,
             };
             pendingShiftUp = pendingShiftDown = false;
+            return intent;
+        }
+
+        public CombatIntent ReadCombatIntent()
+        {
+            var intent = new CombatIntent { ToggleTransform = pendingTransform, Fire = FireHeld };
+            pendingTransform = false;
             return intent;
         }
     }

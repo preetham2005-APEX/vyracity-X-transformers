@@ -112,6 +112,24 @@ namespace VeyraCity.Input
           ""processors"": """",
           ""interactions"": """",
           ""initialStateCheck"": false
+        },
+        {
+          ""name"": ""Transform"",
+          ""type"": ""Button"",
+          ""id"": ""b6b0c026-75a8-5c12-880b-5cf70dc6819e"",
+          ""expectedControlType"": """",
+          ""processors"": """",
+          ""interactions"": """",
+          ""initialStateCheck"": false
+        },
+        {
+          ""name"": ""FireWeapon"",
+          ""type"": ""Button"",
+          ""id"": ""c3d5078f-810e-5fa6-ac6f-21f054dc3103"",
+          ""expectedControlType"": """",
+          ""processors"": """",
+          ""interactions"": """",
+          ""initialStateCheck"": false
         }
       ],
       ""bindings"": [
@@ -433,6 +451,61 @@ namespace VeyraCity.Input
           ""action"": ""Pause"",
           ""isComposite"": false,
           ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""c80885be-f70a-5ca2-a8ec-a8532fcbb658"",
+          ""path"": ""<Keyboard>/x"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Keyboard"",
+          ""action"": ""Transform"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""4d538a38-973e-57ea-b08a-39948708b262"",
+          ""path"": ""<Gamepad>/dpad/up"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Gamepad"",
+          ""action"": ""Transform"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""843258af-ef0e-5825-892e-bd0ed8cd1f6c"",
+          ""path"": ""<Keyboard>/f"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Keyboard"",
+          ""action"": ""FireWeapon"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""113a8db3-2b34-57ac-93ed-5b97456f1f87"",
+          ""path"": ""<Mouse>/leftButton"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Keyboard"",
+          ""action"": ""FireWeapon"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""7a02e5fd-6557-5db6-823a-bbd715a1e5e9"",
+          ""path"": ""<Gamepad>/buttonWest"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Gamepad"",
+          ""action"": ""FireWeapon"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
         }
       ]
     },
@@ -533,6 +606,11 @@ namespace VeyraCity.Input
         {
           ""devicePath"": ""<Keyboard>"",
           ""isOptional"": false,
+          ""isOR"": false
+        },
+        {
+          ""devicePath"": ""<Mouse>"",
+          ""isOptional"": true,
           ""isOR"": false
         }
       ]
