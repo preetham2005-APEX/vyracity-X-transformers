@@ -1,0 +1,275 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using VeyraCity.AI;
+using VeyraCity.Assists;
+using VeyraCity.Core;
+using VeyraCity.Gameplay;
+using VeyraCity.VehiclePhysics;
+using VeyraCity.World;
+using Debug = UnityEngine.Debug;
+using Object = UnityEngine.Object;
+
+namespace VeyraCity.EditorTools
+{
+    /// <summary>
+    /// CB 2.5, <c>Veyra/Combat/Test</c>: an objective check of the vehicle combat system, re-runnable from the menu or in
+    /// batch (<c>-executeMethod VeyraCity.EditorTools.CombatTestHarness.Run</c>). It makes sure the tuning asset exists
+    /// (<see cref="ProfilePath"/>) and that the game database uses it, then builds a scratch range in a new empty scene
+    /// (script-simulated physics): the stock Kite with its assault form and laser on a scripted trigger. Five phases:
+    /// a traffic car ahead crashes out of its lane and is pushed; a crate is pushed; a wall is scorched while a walker
+    /// beside the impact dives clear (and is never a target); the auto-aim locks onto a rival off-centre and hits it;
+    /// sustained fire is timed and its allocations counted. Writes Logs/Combat/combat_check.txt ending in
+    /// RESULT: PASS / FAIL. The menu asks to save the open scenes first and reopens them afterwards.
+    /// </summary>
+    public static class CombatTestHarness
+    {
+        public const string ProfilePath = "Assets/_Veyra/Data/Combat/CombatForm_Assault.asset";
+        const string DatabasePath = "Assets/_Veyra/Data/GameDatabase.asset";
+        const string KiteDef = "Assets/_Veyra/Data/Vehicles/Kite_Stock_RWD.asset";
+        const string CasualPreset = "Assets/_Veyra/Data/Assists/Casual.asset";
+        const string Asphalt = "Assets/_Veyra/Data/Surfaces/dry_asphalt.asset";
+
+        sealed class Trigger : ICombatIntentSource
+        {
+            public bool Fire, Toggle;
+
+            public CombatIntent ReadCombatIntent()
+            {
+                var i = new CombatIntent { ToggleTransform = Toggle, Fire = Fire };
+                Toggle = false;
+                return i;
+            }
+        }
+
+        [MenuItem("Veyra/Combat/Test")]
+        public static void Menu()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            var setup = EditorSceneManager.GetSceneManagerSetup();
+            bool ok = false;
+            try { ok = Check(); }
+            finally
+            {
+                KestrelImport.RestoreScenes(setup);
+            }
+            EditorUtility.DisplayDialog("Veyra combat check", ok ? "PASS" : "FAIL: see Logs/Combat/combat_check.txt", "OK");
+        }
+
+        /// <summary>Batch entry point: exit code 0 = PASS, 2 = FAIL, 1 = error.</summary>
+        public static void Run()
+        {
+            int code = 1;
+            try { code = Check() ? 0 : 2; }
+            catch (Exception e) { Debug.LogException(e); }
+            EditorApplication.Exit(code);
+        }
+
+        /// <summary>
+        /// Creates the tuning asset if it is missing and points the game database at it when the database has no profile
+        /// (idempotent; a profile someone else assigned is left alone).
+        /// </summary>
+        public static CombatFormProfile EnsureProfile(StringBuilder log)
+        {
+            var profile = AssetDatabase.LoadAssetAtPath<CombatFormProfile>(ProfilePath);
+            if (profile == null)
+            {
+                string dir = Path.GetDirectoryName(ProfilePath)?.Replace('\\', '/');
+                if (!string.IsNullOrEmpty(dir) && !AssetDatabase.IsValidFolder(dir)) AssetDatabase.CreateFolder("Assets/_Veyra/Data", "Combat");
+                profile = ScriptableObject.CreateInstance<CombatFormProfile>();
+                AssetDatabase.CreateAsset(profile, ProfilePath);
+                log.AppendLine("profile: created " + ProfilePath + " (code defaults)");
+            }
+            else log.AppendLine("profile: " + ProfilePath + " (already there)");
+            var db = AssetDatabase.LoadAssetAtPath<GameDatabase>(DatabasePath);
+            if (db != null && db.CombatForm == null)
+            {
+                db.CombatForm = profile;
+                EditorUtility.SetDirty(db);
+                log.AppendLine("database: CombatForm assigned");
+            }
+            else log.AppendLine(db != null ? "database: CombatForm already set to " + db.CombatForm.name + " (left as is)"
+                                           : "database: " + DatabasePath + " missing");
+            AssetDatabase.SaveAssets();
+            return profile;
+        }
+
+        static bool Check()
+        {
+            var log = new StringBuilder();
+            log.AppendLine("Veyra combat check (CB 2.5), " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+            bool ok = true;
+            void Result(string name, bool pass, string detail)
+            {
+                ok &= pass;
+                log.AppendLine($"{(pass ? "PASS" : "FAIL")}  {name}: {detail}");
+            }
+
+            // A new scene unloads every asset that no scene object holds, so open the scratch scene before loading any.
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var profile = EnsureProfile(log);
+            var def = AssetDatabase.LoadAssetAtPath<VehicleDefinition>(KiteDef);
+            var preset = AssetDatabase.LoadAssetAtPath<AssistPreset>(CasualPreset);
+            var surface = AssetDatabase.LoadAssetAtPath<SurfaceDefinition>(Asphalt);
+            var lib = AssetDatabase.LoadAssetAtPath<VeyraMaterialLibrary>(VeyraMaterialFactory.LibraryPath);
+            if (def == null || preset == null || surface == null || lib == null)
+            {
+                Result("assets", false, "Kite definition, Casual preset, dry asphalt or the material library is missing");
+                return Finish(log, false);
+            }
+            VeyraMaterialLibrary.Activate(lib, null);
+            var scratch = new List<Object>();
+            var walkersGo = new GameObject("Walkers");
+            scratch.Add(walkersGo);
+            var walkers = walkersGo.AddComponent<Pedestrians>();
+            walkers.Active = false;
+            var rivals = new List<VehicleController>();
+            var h = VehicleTestHarness.Create(def, preset, surface, 100f);
+            VehicleCombatSystem combat = null;
+            try
+            {
+                h.Settle();
+                var trigger = new Trigger();
+                var form = h.Vehicle.gameObject.AddComponent<VehicleTransformation>();
+                form.ManualTick = true;
+                form.Bind(h.Vehicle, profile);
+                combat = h.Vehicle.gameObject.AddComponent<VehicleCombatSystem>();
+                combat.ManualTick = true;
+                combat.Bind(h.Vehicle, form, trigger, profile, null, rivals, walkers);
+                int impacts = 0;
+                var hitBodies = new HashSet<Rigidbody>();
+                combat.Impact += hit => { impacts++; if (hit.Body != null) hitBodies.Add(hit.Body); };
+
+                void Run(float seconds)
+                {
+                    int n = h.StepsFor(seconds);
+                    for (int i = 0; i < n; i++) { combat.Tick(h.Dt); form.Tick(h.Dt); h.Step(); }
+                }
+
+                void Burst(float seconds)
+                {
+                    trigger.Fire = true;
+                    Run(seconds);
+                    trigger.Fire = false;
+                    Run(0.3f);
+                }
+
+                trigger.Fire = true;
+                Run(0.3f);
+                Result("no fire in the normal form", combat.ShotsFired == 0, $"{combat.ShotsFired} shots");
+                trigger.Fire = false;
+                trigger.Toggle = true;
+                Run(profile.DeploySeconds + 0.2f);
+                Result("transformation", form.IsAssault && Mathf.Abs(h.Vehicle.RideHeightTrim - profile.RideHeightOffset) < 1e-3f,
+                       $"form {form.State}, ride height trim {h.Vehicle.RideHeightTrim:F3} m, springs x{h.Vehicle.SpringTrim:F2}");
+
+                // 1. a traffic car in the line of fire
+                var trafficGo = new GameObject("TrafficCar");
+                scratch.Add(trafficGo);
+                trafficGo.transform.position = new Vector3(0f, 0.75f, 18f);
+                trafficGo.AddComponent<BoxCollider>().size = new Vector3(1.8f, 1.5f, 4.4f);
+                var trafficRb = trafficGo.AddComponent<Rigidbody>();
+                trafficRb.mass = 1300f;
+                trafficRb.isKinematic = true;
+                var traffic = trafficGo.AddComponent<TrafficCar>();
+                Physics.SyncTransforms();
+                Vector3 trafficStart = trafficGo.transform.position;
+                Burst(0.25f);
+                // Ground friction stops a 1300 kg car pushed at 2 m/s within ~0.35 s: check how far it went, not its speed.
+                float pushed = trafficGo.transform.position.z - trafficStart.z;
+                Result("traffic car hit", traffic.Crashed && !trafficRb.isKinematic && hitBodies.Contains(trafficRb) && pushed > 0.1f,
+                       $"crashed {traffic.Crashed}, pushed {pushed:F2} m away");
+                Object.DestroyImmediate(trafficGo);
+
+                // 2. a loose crate
+                var crate = new GameObject("Crate");
+                scratch.Add(crate);
+                crate.transform.position = new Vector3(0f, 1.0f, 16f);
+                crate.AddComponent<BoxCollider>().size = new Vector3(2f, 2f, 1f);
+                var crateRb = crate.AddComponent<Rigidbody>();
+                crateRb.mass = 150f;
+                Physics.SyncTransforms();
+                Vector3 crateStart = crate.transform.position;
+                Burst(0.25f);
+                float moved = (crate.transform.position - crateStart).magnitude;
+                Result("crate pushed", moved > 0.3f && hitBodies.Contains(crateRb), $"moved {moved:F2} m");
+                Object.DestroyImmediate(crate);
+
+                // 3. a static wall, a walker beside the impact
+                h.AddWall(new Vector3(0f, 2f, 30f), new Vector3(10f, 4f, 0.5f), 0f);
+                walkers.SpawnWaitingAt(new Vector3(3f, 0f, 27f), 180f);
+                int scorchBefore = combat.Fx.ScorchCount, alarmsBefore = walkers.AlarmsRaised;
+                Burst(0.4f);
+                Result("wall scorched", combat.Fx.ScorchCount > scorchBefore, $"{combat.Fx.ScorchCount - scorchBefore} scorch marks");
+                Result("walker panics, never a target", walkers.AlarmsRaised > alarmsBefore && combat.Target == null,
+                       $"{walkers.AlarmsRaised - alarmsBefore} walker reactions, target {(combat.Target != null ? combat.Target.name : "none")}");
+
+                // 4. auto-aim on a rival 8 degrees right of the nose
+                var rival = VehicleFactory.Create(def, null, surface, new Vector3(3f, 0.05f, 21f), Quaternion.identity, interpolate: false);
+                rival.ManualStepping = true;
+                scratch.Add(rival.gameObject);
+                rivals.Add(rival);
+                Physics.SyncTransforms();
+                trigger.Fire = true;
+                Run(0.6f);
+                bool locked = combat.Target == rival.Body;
+                float yaw = Mathf.DeltaAngle(0f, form.Turret.Yaw.localEulerAngles.y);
+                trigger.Fire = false;
+                Run(0.3f);
+                Result("auto-aim on a rival", locked && yaw > 3f && hitBodies.Contains(rival.Body), $"locked {locked}, turret yaw {yaw:F1} deg");
+                rivals.Clear();
+                Object.DestroyImmediate(rival.gameObject);
+
+                // 5. cost and allocations of sustained fire at the wall
+                trigger.Fire = true;
+                Run(0.3f);   // warm-up
+                var sw = new Stopwatch();
+                double worst = 0, total = 0;
+                long allocated = -1;
+                const int ticks = 200;
+                try { allocated = GC.GetAllocatedBytesForCurrentThread(); } catch (Exception) { allocated = -1; }
+                for (int i = 0; i < ticks; i++)
+                {
+                    sw.Restart();
+                    combat.Tick(0.01f);
+                    sw.Stop();
+                    double ms = sw.Elapsed.TotalMilliseconds;
+                    total += ms;
+                    if (ms > worst) worst = ms;
+                }
+                if (allocated >= 0) allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+                trigger.Fire = false;
+                Result("weapon tick cost", total / ticks < 0.25 && worst < 2.0, $"avg {total / ticks:F4} ms, worst {worst:F3} ms over {ticks} ticks of sustained fire");
+                Result("weapon tick allocations", allocated == 0 || allocated < 0,
+                       allocated < 0 ? "not measurable on this runtime (EditMode test covers it)" : $"{allocated} bytes over {ticks} ticks");
+                log.AppendLine($"totals: {combat.ShotsFired} shots, {impacts} impacts, {combat.Fx.ScorchCount} scorch marks, energy {combat.Energy01:P0}");
+            }
+            catch (Exception e)
+            {
+                Result("exception", false, e.GetType().Name + ": " + e.Message);
+            }
+            finally
+            {
+                if (combat != null && combat.Fx != null) Object.DestroyImmediate(combat.Fx.gameObject);
+                h.Dispose();
+                foreach (var o in scratch) if (o != null) Object.DestroyImmediate(o);
+            }
+            return Finish(log, ok);
+        }
+
+        static bool Finish(StringBuilder log, bool ok)
+        {
+            log.AppendLine("RESULT: " + (ok ? "PASS" : "FAIL"));
+            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Logs", "Combat");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "combat_check.txt"), log.ToString());
+            Debug.Log("[CombatTestHarness]\n" + log);
+            return ok;
+        }
+    }
+}

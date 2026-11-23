@@ -506,7 +506,55 @@ every other car imports exactly as before, and none of them is re-imported.
 
 ---
 
-## 10. Where to read more in this repo
+## 10. Vehicle combat: assault form and laser (cards CB 2.1–2.5)
+
+Branch `feature/vehicle-combat` (from `feature/kestrel-transformer`, not pushed). The player car can switch to an
+**assault form** at any time while driving and fire a **laser** at traffic, cars and the world. It is a car-with-turret
+form; the full robot (Kestrel) stays a separate card (TF2).
+
+**Controls** (no existing binding moved; checked by `InputBindingTests`)
+
+| Action | Keyboard / mouse | Gamepad |
+|---|---|---|
+| Transform (toggle) | X | D-pad up |
+| Fire (hold) | F or left mouse button | X / Square (West) |
+
+**How it works**
+- `VehicleTransformation` (Gameplay): Normal → Deploying → Assault → Retracting, reversible half-way. A roof turret
+  (placeholder art, no colliders) rises and unfolds; the stance drops 4 cm and stiffens through the new generic
+  `VehicleController.SetSuspensionTrim` (eased inside the physics step; VehiclePhysics still references only Core).
+- `VehicleCombatSystem` (Gameplay): the only reader of `CombatIntent` (Core). Hitscan from alternating barrels at
+  8 shots/s, a bounded energy cell (25 shots, recharges after 0.6 s; no heat), a 10 Hz auto-aim on traffic cars and
+  rivals inside a 12° cone with line of sight. The hit lands when the visible bolt arrives (420 m/s).
+- `LaserImpacts`: a traffic car crashes out of its lane and is pushed (`TrafficCar.Hit`); loose bodies are pushed; cars
+  with `CarDamage` take a smaller dent (`ApplyImpact`); roads and walls get scorch marks; **pedestrians are never
+  targets and never hurt** — walkers within 10 m of an impact (or 7 m of a firing turret) panic and dive clear
+  (`Pedestrians.Alarm`, the same move they use to clear a fast car).
+- `CombatFxPool`: pooled bolts, glow and spark particles, 48 scorch marks, one muzzle light, synthesized sounds. All
+  materials come from the library (`FxUnlitAdditive`, `FxUnlitAlpha`, particle copies); nothing allocates per frame
+  (tested), the cost shows in `FrameCost` as `Combat`.
+- Tuning: `Assets/_Veyra/Data/Combat/CombatForm_Assault.asset` (`CombatFormProfile`), referenced by the game database.
+
+**Check it**
+- Menu **Veyra → Combat → Test** (or batch: `"%VEYRA_UNITY%" -batchmode -projectPath D:\VeyraCity -executeMethod
+  VeyraCity.EditorTools.CombatTestHarness.Run -logFile Logs\Combat\harness.log`): a scratch range with a traffic car,
+  a crate, a wall with a walker beside it and a rival; writes `Logs/Combat/combat_check.txt` ending in RESULT: PASS.
+- Tests: EditMode `InputBindingTests`, `VehicleTransformationTests`, `CombatSystemTests`, `CombatImpactTests`;
+  PlayMode `CombatPlayModeTests` (the real player loop).
+- In the game: drive, press X, hold F.
+
+**Still to do (suggested next cards)**
+- **CB6 — Turret model** (art card): an original turret and hood panels for the Arden Kite in Blender (LODs, library
+  materials), replacing the placeholder.
+- **CB7 — HUD**: reticle on the tracked target and an energy bar (UI assembly; Gameplay pushes the numbers).
+- **CB8 — Where weapons are allowed**: set `VehicleCombatSystem.WeaponsFree = false` in races and menus (a race rules
+  decision for the team).
+- **CB9 — Dents on traffic cars**: `CarDamage` only works on readable `Body_LOD*` meshes today.
+- **Measure in a Dev build**: frame time with sustained fire in Neon Mile at night (p99, hitches), as the other cards do.
+
+---
+
+## 11. Where to read more in this repo
 
 - `Docs/PROJECT_STATUS.md` — what is done, measured and blocked.
 - `Docs/BUG_TRACKER.md` — every open bug with repro steps.

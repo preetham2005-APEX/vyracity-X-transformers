@@ -335,7 +335,12 @@ namespace VeyraCity.EditorTools
             return "render: " + Path.GetRelativePath(ProjectRoot, path).Replace('\\', '/');
         }
 
-        static void RestoreScenes(SceneSetup[] setup)
+        /// <summary>
+        /// Reopens the scenes in <paramref name="setup"/>. Unity refuses a list holding an unsaved (path-less) scene, so
+        /// those are skipped; one scene is kept active, and a fresh scene opens when none had been saved.
+        /// Also used by <see cref="CombatTestHarness"/>.
+        /// </summary>
+        internal static void RestoreScenes(SceneSetup[] setup)
         {
             var saved = setup.Where(s => !string.IsNullOrEmpty(s.path)).ToArray();
             if (saved.Length == 0)

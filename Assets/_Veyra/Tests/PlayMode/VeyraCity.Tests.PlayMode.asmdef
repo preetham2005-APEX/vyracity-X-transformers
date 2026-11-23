@@ -6,7 +6,9 @@
         "VeyraCity.Core",
         "VeyraCity.VehiclePhysics",
         "VeyraCity.Assists",
-        "VeyraCity.Gameplay"
+        "VeyraCity.Gameplay",
+        "VeyraCity.AI",
+        "VeyraCity.World"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

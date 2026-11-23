@@ -28,20 +28,29 @@ namespace VeyraCity.Gameplay
             Dt = 1f / Mathf.Max(10f, fixedHz);
             previousMode = Physics.simulationMode;
             Physics.simulationMode = SimulationMode.Script;
+            try
+            {
+                ground = new GameObject("TestGround");
+                var box = ground.AddComponent<BoxCollider>();
+                box.size = new Vector3(20000f, 1f, 20000f);
+                ground.transform.position = new Vector3(0f, -0.5f, 0f);
+                ground.AddComponent<VehicleSurface>().Surface = surface;
 
-            ground = new GameObject("TestGround");
-            var box = ground.AddComponent<BoxCollider>();
-            box.size = new Vector3(20000f, 1f, 20000f);
-            ground.transform.position = new Vector3(0f, -0.5f, 0f);
-            ground.AddComponent<VehicleSurface>().Surface = surface;
-
-            Vehicle = VehicleFactory.Create(def, null, surface, new Vector3(0f, 0.05f, 0f), Quaternion.identity, interpolate: false);
-            Vehicle.ManualStepping = true;
-            Vehicle.Feel = feel;
-            Script.Vehicle = Vehicle;
-            Driver = Vehicle.gameObject.AddComponent<VehicleDriver>();
-            Driver.Bind(Vehicle, Script, preset);
-            Physics.SyncTransforms();
+                Vehicle = VehicleFactory.Create(def, null, surface, new Vector3(0f, 0.05f, 0f), Quaternion.identity, interpolate: false);
+                Vehicle.ManualStepping = true;
+                Vehicle.Feel = feel;
+                Script.Vehicle = Vehicle;
+                Driver = Vehicle.gameObject.AddComponent<VehicleDriver>();
+                Driver.Bind(Vehicle, Script, preset);
+                Physics.SyncTransforms();
+            }
+            catch
+            {
+                // Undo the global switch: left in script mode, Unity saves it into ProjectSettings on exit and physics
+                // never steps in Play mode. This also removes the 20 km ground, which would sit under later tests.
+                Dispose();
+                throw;
+            }
         }
 
         public static VehicleTestHarness Create(VehicleDefinition def, AssistPreset preset, SurfaceDefinition surface, float fixedHz = 100f, HandlingFeel feel = null)
