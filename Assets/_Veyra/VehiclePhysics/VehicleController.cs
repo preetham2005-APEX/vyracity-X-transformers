@@ -44,7 +44,6 @@ namespace VeyraCity.VehiclePhysics
         VehicleState state;
         readonly WheelState[] wheels = new WheelState[WheelCount];
         readonly Vector3[] mountLocal = new Vector3[WheelCount];
-        readonly float[] prevLength = new float[WheelCount];
         readonly float[] absScale = { 1f, 1f, 1f, 1f };
         readonly Quaternion[] wheelBaseRot = new Quaternion[WheelCount];
         readonly Quaternion[] caliperBaseRot = new Quaternion[WheelCount];
@@ -288,7 +287,6 @@ namespace VeyraCity.VehiclePhysics
                 float staticLength = Mathf.Clamp(sus.RestLength - staticLoad / Mathf.Max(1f, sus.SpringRate),
                                                  sus.RestLength - sus.Travel, sus.RestLength);
                 mountLocal[i] = hubs[i] + Vector3.up * staticLength;
-                prevLength[i] = staticLength;
                 wheels[i] = default;
                 wheels[i].SuspensionLength = staticLength;
                 absScale[i] = 1f;
@@ -380,8 +378,16 @@ namespace VeyraCity.VehiclePhysics
                 }
 
                 float compression = rest - length;
-                float compressionVelocity = (prevLength[i] - length) / dt;
-                prevLength[i] = length;
+                // Damper speed (positive = compressing): how fast the wheel mount closes on its ground contact along the suspension
+                // axis, from the body's own point velocity minus the ground body's (P2). The spring still reads the cast length. The old
+                // finite difference of the cast length made a spike whenever the cast switched surface (kerb edge, collider seam) or a
+                // wheel regained contact: the length jumped by up to the whole stroke in one step and the damper answered with 3 m g.
+                float compressionVelocity = 0f;
+                if (w.Grounded)
+                {
+                    Vector3 groundVelocity = hit.rigidbody != null ? hit.rigidbody.GetPointVelocity(hit.point) : Vector3.zero;
+                    compressionVelocity = Vector3.Dot(groundVelocity - rb.GetPointVelocity(mount), up);
+                }
                 w.SuspensionLength = length;
                 w.Compression = compression;
 
@@ -412,6 +418,10 @@ namespace VeyraCity.VehiclePhysics
                 if (wheels[rgt].Grounded) wheels[rgt].Load -= f;
             }
 
+            // Robustness clamp on one wheel's vertical force: 3 m g (the whole car three times over on one corner). Since P2 the
+            // damper reads real velocities, so only bottoming out on the bump stop (a hard landing, a tall edge at speed) can reach
+            // it; it keeps the solver from being fed an impulse far beyond anything the car can take. Every hit is a load_clamp
+            // line in the vehicle event log; SuspensionRobustnessTests pins how often it may happen on the standard kerb cases.
             float maxLoad = rb.mass * g * 3f;
             for (int i = 0; i < WheelCount; i++)
             {
@@ -998,7 +1008,6 @@ namespace VeyraCity.VehiclePhysics
             {
                 wheels[i].AngularVelocity = 0f;
                 wheels[i].SlipRatio = 0f;
-                prevLength[i] = wheels[i].SuspensionLength;
             }
             powertrain?.ForceGear(1);
         }
