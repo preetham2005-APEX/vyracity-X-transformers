@@ -21,7 +21,9 @@ namespace VeyraCity.Gameplay
     {
         const int BoltCount = 24, ImpactSources = 4, SparksPerImpact = 14, SmokeSlots = 6, WreckSparks = 40;
         const float SmokePerSecond = 14f;
-        const float FlashSeconds = 0.06f, FlashIntensity = 6f, DeployFlashSeconds = 0.3f;
+        // CB 5.3: the muzzle light sits MuzzleLightAhead m in front of the barrel, at half the old strength and range: at
+        // 0.3 m ahead it flooded our own roof and rear glass white on every shot (CB 4 playtest)
+        const float FlashSeconds = 0.06f, FlashIntensity = 3f, DeployFlashSeconds = 0.3f, MuzzleLightAhead = 1.5f, FlashRange = 4f;
         const int DeployRingSparks = 28;
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor"), BaseMap = Shader.PropertyToID("_BaseMap");
 
@@ -130,7 +132,7 @@ namespace VeyraCity.Gameplay
             lgo.transform.SetParent(transform, false);
             flashLight = lgo.AddComponent<Light>();
             flashLight.type = LightType.Point;
-            flashLight.range = 7f;
+            flashLight.range = FlashRange;
             flashLight.color = new Color(1f, 0.62f, 0.28f);
             flashLight.shadows = LightShadows.None;
             flashLight.intensity = 0f;
@@ -305,7 +307,7 @@ namespace VeyraCity.Gameplay
                 startColor = new Color32(255, 255, 255, 255), applyShapeToPosition = false,
             };
             glow.Emit(ep, 1);
-            flashLight.transform.position = position + direction * 0.3f;
+            flashLight.transform.position = position + direction * MuzzleLightAhead;
             flashAge = 0f;
             flashLength = FlashSeconds;
             flashPeak = FlashIntensity;

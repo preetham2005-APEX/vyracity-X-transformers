@@ -144,6 +144,27 @@ namespace VeyraCity.Tests
         }
 
         [Test]
+        public void MuzzleLight_SitsAheadOfTheBarrel_OffOurOwnCar()
+        {
+            CombatTestRig.ActivateLibrary();
+            var profile = ScriptableObject.CreateInstance<CombatFormProfile>();
+            var fx = CombatFxPool.Create(profile, null);
+            try
+            {
+                fx.Muzzle(new Vector3(0f, 1.45f, 1f), Vector3.forward);
+                var light = fx.GetComponentInChildren<Light>(true);
+                Assert.IsTrue(light.enabled, "the flash is on");
+                Assert.GreaterOrEqual(light.transform.position.z - 1f, 1.2f, "well ahead of the muzzle, not over the roof (CB 5.3)");
+                Assert.LessOrEqual(light.range, 4f, "short range");
+            }
+            finally
+            {
+                Object.DestroyImmediate(fx.gameObject);
+                Object.DestroyImmediate(profile);
+            }
+        }
+
+        [Test]
         public void Deploying_PlaysTheFlourishOnce_AtTheRoof()
         {
             using (var r = new CombatTestRig())
