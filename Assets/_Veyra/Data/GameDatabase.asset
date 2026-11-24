@@ -161,13 +161,13 @@ MonoBehaviour:
     Name: Phoenix 455 '71
     Maker: Muscle
     Description: Early-70s muscle coupe with a 455 big block.
-    Price: 40000
-    UnlockLevel: 5
-    Starter: 0
+    Price: 0
+    UnlockLevel: 1
+    Starter: 1
     AIOnly: 0
     Definition: {fileID: 11400000, guid: 20b31b8230f8c944d9d317a8acae7217, type: 2}
     Model: {fileID: 895303324266800666, guid: 5e6ae4434fb0aa145bd48b96c2894a93, type: 3}
-    DefaultPaint: {r: 0.055555634, g: 0.055555634, b: 0.055555634, a: 1}
+    DefaultPaint: {r: 0.95, g: 0.72, b: 0.06, a: 1}
     Credit: '"Phoenix 455 ''71 - Low poly model" by Daniel Zhabotinsky (https://sketchfab.com/3d-models/phoenix-455-71-low-poly-model-955edc733c6d44fabc0ad7c246a15896), licensed under CC-BY-4.0 (modified: brand badges removed)'
   - Id: tiara_gt_83
     Name: Tiara GT '83 Tuned

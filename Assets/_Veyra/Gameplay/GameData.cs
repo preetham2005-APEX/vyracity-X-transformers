@@ -97,6 +97,23 @@ namespace VeyraCity.Gameplay
             return null;
         }
 
+        /// <summary>
+        /// CB 4.1: gives this save every starter car it does not own yet, in its default paint: a new save, and a save made
+        /// before a car became a starter. A save without a current car takes the first starter. Returns how many were added.
+        /// </summary>
+        public int GrantStarters(CarEntry[] cars)
+        {
+            int added = 0;
+            foreach (var c in cars)
+            {
+                if (!c.Starter || Owned(c.Id) != null) continue;
+                Cars.Add(new OwnedCar { CarId = c.Id, Paint = c.DefaultPaint });
+                if (string.IsNullOrEmpty(CurrentCar)) CurrentCar = c.Id;
+                added++;
+            }
+            return added;
+        }
+
         public EventRecord Record(string id, bool create)
         {
             foreach (var e in Events) if (e.Id == id) return e;

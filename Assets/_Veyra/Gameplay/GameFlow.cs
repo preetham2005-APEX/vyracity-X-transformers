@@ -157,6 +157,7 @@ namespace VeyraCity.Gameplay
             // 4 steps, the game slows briefly during a hitch instead of spiralling (-veyraTimeScale scales it as before)
             Time.maximumDeltaTime = MaxCatchUpSeconds * Mathf.Max(1f, Time.timeScale);
             save = SaveSystem.Load() ?? NewSave();
+            if (db != null) save.GrantStarters(db.Cars);   // CB 4.1: older saves get cars that became starters since (the regular save keeps them)
             if (FindAnyObjectByType<EventSystem>() == null)
             {
                 var es = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
@@ -227,9 +228,7 @@ namespace VeyraCity.Gameplay
         SaveData NewSave()
         {
             var s = new SaveData();
-            if (db != null)
-                foreach (var c in db.Cars)
-                    if (c.Starter) { s.Cars.Add(new OwnedCar { CarId = c.Id, Paint = c.DefaultPaint }); s.CurrentCar = c.Id; }
+            if (db != null) s.GrantStarters(db.Cars);   // the first starter (the Kite) is the car a new player drives
             return s;
         }
 
