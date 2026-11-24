@@ -506,11 +506,16 @@ every other car imports exactly as before, and none of them is re-imported.
 
 ---
 
-## 10. Vehicle combat: assault form and laser (cards CB 2.1–2.5, CB 3.1–3.4)
+## 10. Vehicle combat: assault form and laser (cards CB 2.1–2.5, CB 3.1–3.4, CB 4.1–4.4)
 
 Branch `feature/vehicle-combat` (from `feature/kestrel-transformer`, not pushed). The player car can switch to an
-**assault form** at any time while driving and fire a **laser** at traffic, cars and the world. It is a car-with-turret
-form; the full robot (Kestrel) stays a separate card (TF2).
+**assault form** at any time while driving and fire a **laser** at traffic, cars, people and the world. It is a
+car-with-turret form; the full robot (Kestrel) stays a separate card (TF2).
+
+**Cars (CB 4.1).** Every save owns the Arden Kite and the yellow **Phoenix 455 '71** (original CC-BY model, badges
+removed) as unlocked starters; a new save drives the Kite. The requested "Bumblebee" cannot ship (a real car brand and a
+Hasbro character: `CLAUDE.md` / `AGENTS.md`); the Phoenix is the original stand-in. `SaveData.GrantStarters` also gives
+older saves any car that became a starter later.
 
 **Controls** (no existing binding moved, and none of the buttons the game reads directly: Enter / D-pad Up start an
 event at a marker; checked by `InputBindingTests`. Also listed on the in-game Controls screen)
@@ -525,20 +530,28 @@ event at a marker; checked by `InputBindingTests`. Also listed on the in-game Co
 - `VehicleTransformation` (Gameplay): Normal → Deploying → Assault → Retracting, reversible half-way. A roof turret
   (placeholder art, no colliders) rises and unfolds; the stance drops 4 cm and stiffens through the new generic
   `VehicleController.SetSuspensionTrim` (eased inside the physics step; VehiclePhysics still references only Core).
+  CB 4.3: deploying kicks the chase camera (`AddTrauma` 0.35; 0.2 on stow, 0.04 per shot) and plays a flash, a ring of
+  sparks, a light pulse and a synthesized power-up hum at the roof.
 - `VehicleCombatSystem` (Gameplay): the only reader of `CombatIntent` (Core). Hitscan from alternating barrels at
   8 shots/s, a bounded energy cell (25 shots, recharges after 0.6 s; no heat), a 10 Hz auto-aim on traffic cars and
   rivals inside a 12° cone with line of sight. The hit lands when the visible bolt arrives (420 m/s). With no target
   the barrels dip 1.5° (CB 3.2): the muzzle is 1.45 m up, so a level shot skims over sedan roofs; dipped, it meets a
-  car or a person in the first ~40 m and lands on the road ~58 m out (measured by the harness).
+  car or a person in the first ~40 m and lands on the road ~58 m out (measured by the harness). CB 4.2: while the
+  trigger is held and no vehicle is in reach, the auto-aim tracks the walker nearest the centre of an 8° cone within
+  60 m (chest height, line of sight); vehicles keep priority; letting go of the trigger lets go of the walker. Each
+  landed hit is counted by kind and logged once per car as `[Combat] session: N shots; hits: traffic …, people …`
+  (Player.log: playtest evidence).
 - `LaserImpacts`:
   - **Traffic cars** (CB 3.3) crash out of their lane and take 5000 N·s levered 0.6 m off the centre line, so they
     swerve and spin; the scorch mark rides with the car; the 4th hit wrecks the car: lifted at the side nearest the
     shot so it tips away, a flash and sparks, smoke from the engine bay until the traffic system clears it (10 s).
   - **Pedestrians** (CB 3.2; the user's decision on 2026-11-23, replacing "panic only"): a walker the shot meets is
-    knocked down — thrown along the shot, falls flat, lies still about 3 s, then sinks back into the pool. Non-graphic
-    (sparks only), no colliders (`Pedestrians.Raycast` tests each walker as a cylinder: car wheels raycast every
-    layer, so solid walkers would be driven over). The auto-aim never picks people. Walkers within 10 m of an impact
-    (or 7 m of a firing turret) still panic and dive clear (`Pedestrians.Alarm`); cars still never run anyone over.
+    knocked down — thrown along the shot (7 m/s), falls flat in 0.2 s, lies still about 3 s, then sinks back into the
+    pool. Non-graphic (sparks only), no colliders (`Pedestrians.Raycast` tests each walker as a 0.4 m cylinder: car
+    wheels raycast every layer, so solid walkers would be driven over). Walkers within 10 m of an impact (or 7 m of a
+    firing turret) still panic and dive clear (`Pedestrians.Alarm`); cars still never run anyone over. The CB 4
+    playtest found that before the auto-aim tracked people, shots rarely met anyone in live play: people walk 3–8 m to
+    the side and dive from a car heading at them.
   - Loose bodies are pushed; cars with `CarDamage` take a smaller dent (`ApplyImpact`); roads and walls get scorch marks.
 - `CombatFxPool`: pooled bolts, glow, spark and smoke particles, 48 scorch marks, one muzzle light, synthesized sounds.
   All materials come from the library (`FxUnlitAdditive`, `FxUnlitAlpha`, particle copies); nothing allocates per
@@ -548,11 +561,13 @@ event at a marker; checked by `InputBindingTests`. Also listed on the in-game Co
 **Check it**
 - Menu **Veyra → Combat → Test** (or batch: `"%VEYRA_UNITY%" -batchmode -projectPath D:\VeyraCity -executeMethod
   VeyraCity.EditorTools.CombatTestHarness.Run -logFile Logs\Combat\harness.log`): a scratch range with two traffic
-  cars (one pushed, one wrecked), a crate, a wall with a walker beside it, a walker in the line of fire and a rival;
-  11 checks; writes `Logs/Combat/combat_check.txt` ending in RESULT: PASS.
+  cars (one pushed, one wrecked), a crate, a wall with a walker beside it (outside the aim cone), a walker in the line
+  of fire, one tracked off it, and a rival; 13 checks including the deploy flourish; writes
+  `Logs/Combat/combat_check.txt` ending in RESULT: PASS.
 - Tests: EditMode `InputBindingTests`, `VehicleTransformationTests`, `CombatSystemTests`, `CombatImpactTests`,
   `TestDriveTests`; PlayMode `CombatPlayModeTests` (the real player loop).
-- In the game: Settings → Traffic on, Free Roam, press X, hold F; F5 tries the next car (Development build).
+- In the game: Settings → Traffic on, Free Roam, press X, hold F; the garage has the yellow Phoenix; F5 tries the next
+  car (Development build). Afterwards `Player.log` holds a `[Combat] session` line per car.
 
 **Still to do (suggested next cards)**
 - **CB6 — Turret model** (art card): an original turret and hood panels for the Arden Kite in Blender (LODs, library

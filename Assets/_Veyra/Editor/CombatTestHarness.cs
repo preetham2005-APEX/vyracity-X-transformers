@@ -23,9 +23,10 @@ namespace VeyraCity.EditorTools
     /// (<see cref="ProfilePath"/>) and that the game database uses it, then builds a scratch range in a new empty scene
     /// (script-simulated physics): the stock Kite with its assault form and laser on a scripted trigger. Phases:
     /// a traffic car ahead crashes out of its lane and is pushed; sustained fire wrecks another (CB 3.3: it smokes); a
-    /// crate is pushed; a wall is scorched while a walker beside the impact dives clear (and is never a target); a walker
-    /// in the line of fire is knocked down (CB 3.2); the auto-aim locks onto a rival off-centre and hits it; sustained
-    /// fire is timed and its allocations counted. Writes Logs/Combat/combat_check.txt ending in
+    /// crate is pushed; a wall is scorched while a walker beside the impact (outside the aim cone) dives clear; a walker
+    /// in the line of fire is knocked down (CB 3.2); one 6 degrees off it is tracked while firing (CB 4.2); the deploy
+    /// flourish plays (CB 4.3); the auto-aim locks onto a rival off-centre and hits it; sustained fire is timed and its
+    /// allocations counted. Writes Logs/Combat/combat_check.txt ending in
     /// RESULT: PASS / FAIL. The menu asks to save the open scenes first and reopens them afterwards.
     /// </summary>
     public static class CombatTestHarness
@@ -103,7 +104,7 @@ namespace VeyraCity.EditorTools
         static bool Check()
         {
             var log = new StringBuilder();
-            log.AppendLine("Veyra combat check (CB 2.5, CB 3.4), " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+            log.AppendLine("Veyra combat check (CB 2.5, CB 3.4, CB 4.4), " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
             bool ok = true;
             void Result(string name, bool pass, string detail)
             {
@@ -168,6 +169,8 @@ namespace VeyraCity.EditorTools
                 Run(profile.DeploySeconds + 0.2f);
                 Result("transformation", form.IsAssault && Mathf.Abs(h.Vehicle.RideHeightTrim - profile.RideHeightOffset) < 1e-3f,
                        $"form {form.State}, ride height trim {h.Vehicle.RideHeightTrim:F3} m, springs x{h.Vehicle.SpringTrim:F2}");
+                Result("deploy flourish", combat.Fx.TransformFlashes == 1,
+                       $"{combat.Fx.TransformFlashes} flash, spark ring and light pulse at the roof ({form.Turret.MountWorld.y:F2} m)");
                 Run(0.1f);   // let the barrels settle on the rest dip
                 var muzzle = form.Turret.Muzzle;
                 float dip = Vector3.Angle(Vector3.ProjectOnPlane(muzzle.forward, Vector3.up), muzzle.forward);
