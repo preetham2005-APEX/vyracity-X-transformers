@@ -228,21 +228,33 @@ namespace VeyraCity.EditorTools
 
                 // 3. a static wall, a walker beside the impact
                 h.AddWall(new Vector3(0f, 2f, 30f), new Vector3(10f, 4f, 0.5f), 0f);
-                walkers.SpawnWaitingAt(new Vector3(3f, 0f, 27f), 180f);
-                int scorchBefore = combat.Fx.ScorchCount, alarmsBefore = walkers.AlarmsRaised;
+                walkers.SpawnWaitingAt(new Vector3(4.5f, 0f, 27f), 180f);   // 10 degrees off the nose: outside the 8-degree walker cone
+                int scorchBefore = combat.Fx.ScorchCount, alarmsBefore = walkers.AlarmsRaised, downBefore = walkers.KnockedDown;
                 Burst(0.4f);
                 Result("wall scorched", combat.Fx.ScorchCount > scorchBefore, $"{combat.Fx.ScorchCount - scorchBefore} scorch marks");
-                Result("walker panics, never a target", walkers.AlarmsRaised > alarmsBefore && combat.Target == null,
-                       $"{walkers.AlarmsRaised - alarmsBefore} walker reactions, target {(combat.Target != null ? combat.Target.name : "none")}");
+                Result("walker beside the impact panics, not hit", walkers.AlarmsRaised > alarmsBefore && walkers.KnockedDown == downBefore,
+                       $"{walkers.AlarmsRaised - alarmsBefore} walker reactions, {walkers.KnockedDown - downBefore} knocked down");
 
-                // 3b. CB 3.2: a walker in the line of fire is knocked down; the auto-aim still never picks people
+                // 3b. CB 3.2: a walker in the line of fire is knocked down
                 var person = walkers.SpawnWaitingAt(new Vector3(0f, 0f, 20f), 180f);
-                int downBefore = walkers.KnockedDown;
+                downBefore = walkers.KnockedDown;
                 Burst(0.25f);
                 walkers.StepDowned(0.5f);
                 float lying = Vector3.Angle(person.up, Vector3.up);
-                Result("walker in the line of fire knocked down", walkers.KnockedDown > downBefore && lying > 60f && combat.Target == null,
-                       $"{walkers.KnockedDown - downBefore} knocked down, lying at {lying:F0} deg, target {(combat.Target != null ? combat.Target.name : "none")}");
+                Result("walker in the line of fire knocked down", walkers.KnockedDown > downBefore && lying > 60f,
+                       $"{walkers.KnockedDown - downBefore} knocked down, lying at {lying:F0} deg");
+
+                // 3c. CB 4.2: a walker 6 degrees off the shot line is tracked while the trigger is held, and knocked down
+                walkers.SpawnWaitingAt(new Vector3(2.5f, 0f, 24f), 180f);
+                downBefore = walkers.KnockedDown;
+                trigger.Fire = true;
+                float maxYaw = 0f;
+                for (int k = 0; k < 60; k++) { Run(0.01f); maxYaw = Mathf.Max(maxYaw, Mathf.DeltaAngle(0f, form.Turret.Yaw.localEulerAngles.y)); }
+                trigger.Fire = false;
+                Run(0.3f);
+                walkers.StepDowned(0.3f);
+                Result("auto-aim tracks a walker while firing", walkers.KnockedDown > downBefore && maxYaw > 3f,
+                       $"turret turned {maxYaw:F1} deg, {walkers.KnockedDown - downBefore} knocked down");
 
                 // 4. auto-aim on a rival 8 degrees right of the nose
                 var rival = VehicleFactory.Create(def, null, surface, new Vector3(3f, 0.05f, 21f), Quaternion.identity, interpolate: false);
@@ -282,7 +294,9 @@ namespace VeyraCity.EditorTools
                 Result("weapon tick cost", total / ticks < 0.25 && worst < 2.0, $"avg {total / ticks:F4} ms, worst {worst:F3} ms over {ticks} ticks of sustained fire");
                 Result("weapon tick allocations", allocated == 0 || allocated < 0,
                        allocated < 0 ? "not measurable on this runtime (EditMode test covers it)" : $"{allocated} bytes over {ticks} ticks");
-                log.AppendLine($"totals: {combat.ShotsFired} shots, {impacts} impacts, {combat.Fx.ScorchCount} scorch marks, energy {combat.Energy01:P0}");
+                log.AppendLine($"totals: {combat.ShotsFired} shots, {impacts} impacts (traffic {combat.Hits(ImpactKind.Traffic)}, wrecks " +
+                               $"{combat.Hits(ImpactKind.Wreck)}, people {combat.Hits(ImpactKind.Walker)}, other bodies {combat.Hits(ImpactKind.Body)}, " +
+                               $"walls/road {combat.Hits(ImpactKind.Static)}), {combat.Fx.ScorchCount} scorch marks, energy {combat.Energy01:P0}");
             }
             catch (Exception e)
             {

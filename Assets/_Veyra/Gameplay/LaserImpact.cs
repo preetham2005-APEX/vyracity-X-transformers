@@ -18,6 +18,9 @@ namespace VeyraCity.Gameplay
         public int Walker;
     }
 
+    /// <summary>What a landed shot hit (CB 4.2: counted per session for the <c>[Combat]</c> log line).</summary>
+    public enum ImpactKind { Static, Body, Traffic, Wreck, Walker }
+
     /// <summary>
     /// What a laser hit does to the world (allocation-free):
     /// <list type="bullet">
@@ -35,45 +38,54 @@ namespace VeyraCity.Gameplay
     {
         /// <summary>Walkers within this distance of an impact dive clear, m.</summary>
         public const float PanicRadius = 10f;
-        /// <summary>How fast a hit walker is thrown along the shot, m/s.</summary>
-        public const float WalkerThrowSpeed = 5f;
+        /// <summary>How fast a hit walker is thrown along the shot, m/s (CB 4.2: 7, a hit that reads at a distance).</summary>
+        public const float WalkerThrowSpeed = 7f;
         /// <summary>A traffic car's push acts this far to the side of the hit, m, so the car swerves and spins.</summary>
         const float SpinLever = 0.6f;
         /// <summary>A wreck's lift acts this far from the centre on the side nearest the shot, m, so it tips away.</summary>
         const float WreckLever = 0.4f;
 
         /// <summary>Applies one hit. <paramref name="profile"/> (the shooter's) sets the traffic push and wreck; without
-        /// one a traffic car takes <see cref="LaserImpact.Impulse"/> and is never wrecked.</summary>
-        public static void Apply(in LaserImpact hit, CombatFxPool fx, Pedestrians walkers = null, CombatFormProfile profile = null)
+        /// one a traffic car takes <see cref="LaserImpact.Impulse"/> and is never wrecked. Returns what was hit.</summary>
+        public static ImpactKind Apply(in LaserImpact hit, CombatFxPool fx, Pedestrians walkers = null, CombatFormProfile profile = null)
         {
             bool people = walkers != null && walkers.enabled && walkers.gameObject.activeInHierarchy;
             var rb = hit.Body;
+            var kind = ImpactKind.Static;
             if (hit.HitWalker)
             {
+                kind = ImpactKind.Walker;
                 if (people) walkers.KnockDown(hit.Walker, hit.Point, hit.Direction * WalkerThrowSpeed);
             }
             else if (rb != null)
             {
                 if (rb.TryGetComponent<TrafficCar>(out var traffic))
                 {
+                    kind = ImpactKind.Traffic;
                     Vector3 right = rb.transform.right;
                     float side = Vector3.Dot(hit.Point - rb.worldCenterOfMass, right) >= 0f ? 1f : -1f;
                     float impulse = profile != null ? profile.TrafficImpulseNs : hit.Impulse;
                     int toWreck = profile != null ? profile.TrafficHitsToWreck : 0;
                     if (traffic.Hit(hit.Point + right * (side * SpinLever), hit.Direction * impulse, toWreck))
                     {
+                        kind = ImpactKind.Wreck;
                         Vector3 away = Vector3.ProjectOnPlane(hit.Direction, Vector3.up).normalized;
                         rb.AddForceAtPosition(Vector3.up * profile.WreckLiftNs, rb.worldCenterOfMass - away * WreckLever, ForceMode.Impulse);
                         if (fx != null) fx.Wreck(rb.transform, hit.Point);
                     }
                     if (fx != null) fx.Scorch(hit.Point, hit.Normal, rb.transform);
                 }
-                else if (!rb.isKinematic) rb.AddForceAtPosition(hit.Direction * hit.Impulse, hit.Point, ForceMode.Impulse);
+                else
+                {
+                    kind = ImpactKind.Body;
+                    if (!rb.isKinematic) rb.AddForceAtPosition(hit.Direction * hit.Impulse, hit.Point, ForceMode.Impulse);
+                }
                 if (hit.Damage > 0f && rb.TryGetComponent<CarDamage>(out var damage)) damage.ApplyImpact(hit.Point, hit.Normal, hit.Damage);
             }
             else if (fx != null) fx.Scorch(hit.Point, hit.Normal);
             if (fx != null) fx.Impact(hit.Point, hit.Normal);
             if (people) walkers.Alarm(hit.Point, PanicRadius);
+            return kind;
         }
     }
 }

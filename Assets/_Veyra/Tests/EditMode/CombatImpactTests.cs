@@ -11,9 +11,10 @@ namespace VeyraCity.Tests
     /// <summary>
     /// CB 2.4: what a laser hit does. A traffic car crashes out of its lane and is pushed; a static collider is scorched
     /// and a loose body pushed; a car with a readable body is dented (and a car without one is left alone); walkers near
-    /// an impact dive clear while far ones do not; the auto-aim locks onto a rival off-centre but never onto a walker.
+    /// an impact dive clear while far ones do not; the auto-aim locks onto a rival off-centre.
     /// CB 3.2: a walker the shot meets is knocked down, lies still, and returns to the pool. CB 3.3: a traffic car swerves,
-    /// carries its scorch marks, and is wrecked (lifted, smoking) after enough hits.
+    /// carries its scorch marks, and is wrecked (lifted, smoking) after enough hits. CB 4.2: while firing, the auto-aim
+    /// tracks a walker in its narrower cone; every hit is counted by kind for the session log line.
     /// </summary>
     public class CombatImpactTests
     {
@@ -72,18 +73,18 @@ namespace VeyraCity.Tests
             Physics.SyncTransforms();
             try
             {
-                LaserImpacts.Apply(new LaserImpact { Point = trafficGo.transform.position, Normal = Vector3.back, Direction = Vector3.forward,
-                                                     Collider = trafficGo.GetComponent<Collider>(), Body = trafficRb, Impulse = 2600f }, fx);
+                Assert.AreEqual(ImpactKind.Traffic, LaserImpacts.Apply(new LaserImpact { Point = trafficGo.transform.position, Normal = Vector3.back,
+                    Direction = Vector3.forward, Collider = trafficGo.GetComponent<Collider>(), Body = trafficRb, Impulse = 2600f }, fx));
                 Assert.IsTrue(car.Crashed, "a traffic car crashes out of its lane");
-                LaserImpacts.Apply(new LaserImpact { Point = loose.transform.position, Normal = Vector3.back, Direction = Vector3.forward,
-                                                     Collider = looseCol, Body = looseRb, Impulse = 500f }, fx);
+                Assert.AreEqual(ImpactKind.Body, LaserImpacts.Apply(new LaserImpact { Point = loose.transform.position, Normal = Vector3.back,
+                    Direction = Vector3.forward, Collider = looseCol, Body = looseRb, Impulse = 500f }, fx));
                 StepPhysics();
                 Assert.AreEqual(2f, trafficRb.linearVelocity.z, 0.05f, "and is pushed");
                 Assert.AreEqual(5f, looseRb.linearVelocity.z, 0.05f, "a loose body is pushed");
                 Assert.AreEqual(1, fx.ScorchCount, "the traffic car carries a mark (CB 3.3); a loose crate gets none");
 
-                LaserImpacts.Apply(new LaserImpact { Point = wall.transform.position, Normal = Vector3.back, Direction = Vector3.forward,
-                                                     Collider = wallCol, Body = null, Impulse = 2600f }, fx);
+                Assert.AreEqual(ImpactKind.Static, LaserImpacts.Apply(new LaserImpact { Point = wall.transform.position, Normal = Vector3.back,
+                    Direction = Vector3.forward, Collider = wallCol, Body = null, Impulse = 2600f }, fx));
                 Assert.AreEqual(2, fx.ScorchCount, "static geometry is scorched");
                 Assert.AreEqual(3, fx.ImpactCount, "every hit flashes");
             }
@@ -117,7 +118,7 @@ namespace VeyraCity.Tests
                 StepPhysics();
                 Assert.Greater(Mathf.Abs(rb.angularVelocity.y), 0.2f, "a hit on the centre line still makes it swerve");
 
-                LaserImpacts.Apply(hit, fx, null, profile);
+                Assert.AreEqual(ImpactKind.Wreck, LaserImpacts.Apply(hit, fx, null, profile), "reported as the wrecking hit");
                 Assert.IsTrue(car.Wrecked, "wrecked on the last hit");
                 Assert.AreEqual(1, fx.Smoking, "and smoking");
                 StepPhysics();
@@ -217,7 +218,7 @@ namespace VeyraCity.Tests
         }
 
         [Test]
-        public void Firing_NearAWalker_MakesThemPanic_ButNeverTargetsThem()
+        public void Firing_NearAWalker_OutsideTheAimCone_MakesThemPanic()
         {
             CombatTestRig.ActivateLibrary();
             var go = new GameObject("Walkers");
@@ -226,7 +227,7 @@ namespace VeyraCity.Tests
             using (var r = new CombatTestRig(walkers))
             {
                 r.H.AddWall(new Vector3(0f, 2f, 25f), new Vector3(8f, 4f, 0.5f), 0f);
-                walkers.SpawnWaitingAt(new Vector3(3f, 0f, 22f), 0f);   // 3 m beside the impact point
+                walkers.SpawnWaitingAt(new Vector3(4f, 0f, 22f), 0f);   // 4 m beside the impact, 10 degrees off the nose (cone 8)
                 r.Deploy();
                 r.Trigger.Fire = true;
                 r.Run(0.3f);
@@ -234,7 +235,8 @@ namespace VeyraCity.Tests
                 r.Run(0.3f);
                 Assert.Greater(r.Combat.Fx.ScorchCount, 0, "the shots hit the wall");
                 Assert.Greater(walkers.AlarmsRaised, 0, "the walker near the impact dived clear");
-                Assert.IsNull(r.Combat.Target, "walkers are never auto-aim targets");
+                Assert.IsNull(r.Combat.Target, "no vehicle to track");
+                Assert.AreEqual(-1, r.Combat.TargetWalker, "outside the walker cone, so not tracked");
                 Assert.AreEqual(0, walkers.KnockedDown, "a walker beside the line of fire is not hit");
             }
             Object.DestroyImmediate(go);
@@ -253,7 +255,11 @@ namespace VeyraCity.Tests
                 walkers.SpawnWaitingAt(new Vector3(3f, 0f, 20f), 0f);
                 var eye = new Vector3(0f, 1.2f, 0f);
                 Assert.IsTrue(walkers.Raycast(eye, Vector3.forward, 100f, out float d, out int w), "the walker in line is met");
-                Assert.AreEqual(19.7f, d, 0.02f, "at the front of their body");
+                Assert.AreEqual(19.6f, d, 0.02f, "at the front of their body (0.4 m hit radius)");
+                Assert.IsTrue(walkers.NearestInCone(new Vector3(0f, 1.4f, 0f), Vector3.forward, 8f, 60f, out int aimed, out Vector3 chest),
+                              "the auto-aim finds someone in its cone");
+                Assert.AreEqual(w, aimed, "the walker on the centre line, not the one 3 m aside (8.5 degrees)");
+                Assert.That(chest.y, Is.InRange(0.9f, 1.2f), "aimed at the chest");
                 Assert.IsFalse(walkers.Raycast(eye, Vector3.forward, 15f, out _, out _), "out of reach");
                 Assert.IsFalse(walkers.Raycast(new Vector3(0f, 2.5f, 0f), Vector3.forward, 100f, out _, out _), "over their head");
 
@@ -273,7 +279,7 @@ namespace VeyraCity.Tests
         }
 
         [Test]
-        public void Firing_AtAWalkerInLine_KnocksThemDown_ButAutoAimIgnoresThem()
+        public void Firing_AtAWalkerInLine_KnocksThemDown()
         {
             CombatTestRig.ActivateLibrary();
             var go = new GameObject("Walkers");
@@ -292,7 +298,33 @@ namespace VeyraCity.Tests
                 Assert.AreEqual(1, walkers.KnockedDown, "the walker in the line of fire is knocked down");
                 Assert.Greater(Vector3.Angle(person.up, Vector3.up), 60f, "and falls");
                 Assert.Greater(r.Combat.Fx.ScorchCount, 0, "the next shots pass on to the wall");
-                Assert.IsNull(r.Combat.Target, "walkers are never auto-aim targets");
+                Assert.AreEqual(-1, r.Combat.TargetWalker, "a downed walker is let go");
+            }
+            Object.DestroyImmediate(go);
+        }
+
+        [Test]
+        public void AutoAim_TracksAWalkerOffTheShotLine_OnlyWhileTheTriggerIsHeld()
+        {
+            CombatTestRig.ActivateLibrary();
+            var go = new GameObject("Walkers");
+            var walkers = go.AddComponent<Pedestrians>();
+            walkers.Active = false;
+            using (var r = new CombatTestRig(walkers))
+            {
+                walkers.SpawnWaitingAt(new Vector3(2.5f, 0f, 25f), 180f);   // ~6 degrees right of the nose, off the shot line
+                r.Deploy();
+                r.Run(0.3f);
+                Assert.AreEqual(-1, r.Combat.TargetWalker, "not tracked while the trigger is up");
+                r.Trigger.Fire = true;
+                r.Run(0.6f);
+                r.Trigger.Fire = false;
+                r.Run(0.3f);
+                walkers.StepDowned(0.3f);
+                Assert.AreEqual(1, walkers.KnockedDown, "the turret turned to them and a shot knocked them down");
+                Assert.AreEqual(1, r.Combat.Hits(ImpactKind.Walker), "counted as a hit on a person");
+                StringAssert.IsMatch(@"^\[Combat\] session: \d+ shots; hits: traffic 0 \(0 wrecked\), people 1,", r.Combat.SessionLine(),
+                                     "the log line counts it (written by OnDestroy in play: CombatPlayModeTests)");
             }
             Object.DestroyImmediate(go);
         }

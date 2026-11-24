@@ -31,6 +31,9 @@ namespace VeyraCity.Gameplay
         [Tooltip("Dent strength on cars that take damage, 0..1")] [Range(0f, 1f)] public float DamageStrength = 0.35f;
         [Tooltip("Auto-aim: the target nearest the centre inside this cone (from the car's nose) is tracked, degrees")] public float AutoAimConeDeg = 12f;
         [Tooltip("Auto-aim target scans per second")] public float AutoAimHz = 10f;
+        [Tooltip("CB 4.2: while the trigger is held and no vehicle is in reach, a walker inside this narrower cone (degrees) " +
+                 "and range (m) is tracked; shots meet the road ~58 m out anyway")]
+        public float WalkerAimConeDeg = 8f, WalkerAimRange = 60f;
         [Tooltip("Turret slew rate, degrees per second")] public float SlewDegPerSec = 220f;
         [Tooltip("Turret yaw limit either side, and how far the barrels raise and lower, degrees")] public float MaxYawDeg = 35f, MaxElevationDeg = 14f, MaxDepressionDeg = 10f;
         [Tooltip("Barrel dip with no target, degrees down. The muzzle is ~1.45 m up on the stock Kite, so a level shot skims " +

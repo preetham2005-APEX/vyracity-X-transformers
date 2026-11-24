@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -13,7 +14,8 @@ namespace VeyraCity.Tests
     /// <summary>
     /// CB 2.5: the combat system in the real player loop (Update and FixedUpdate, no manual ticking): a parked Kite
     /// transforms, its laser fires at a crate on the ground and the crate is knocked back; transforming back retracts
-    /// the turret and restores the stance.
+    /// the turret and restores the stance. CB 4.2: when the car goes, the weapon writes its <c>[Combat]</c> session line to
+    /// the log (OnDestroy runs only in play, so this is where it is checked).
     /// </summary>
     public class CombatPlayModeTests
     {
@@ -87,11 +89,15 @@ namespace VeyraCity.Tests
                 Assert.AreEqual(VehicleTransformation.Form.Normal, form.State, "back to the normal form");
                 Assert.IsFalse(form.Turret.gameObject.activeSelf, "turret stowed");
                 Assert.AreEqual(0f, car.RideHeightTrim, 2e-3f, "normal stance");
+
+                LogAssert.Expect(LogType.Log, new Regex(@"^\[Combat\] session: \d+ shots; hits: traffic 0 \(0 wrecked\), people 0, other bodies [1-9]"));
+                Object.Destroy(car.gameObject);   // the weapon goes with the car and logs its session
+                yield return null;
             }
             finally
             {
                 Object.Destroy(crate);
-                Object.Destroy(car.gameObject);
+                if (car != null) Object.Destroy(car.gameObject);
                 Object.Destroy(ground);
                 Object.Destroy(profile);
             }

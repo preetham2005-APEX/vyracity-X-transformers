@@ -14,6 +14,7 @@ namespace VeyraCity.AI
     /// turn at the end of the block, and dive clear of a fast car heading at them (Need for Speed style: never run over).
     /// CB 3.2: a laser shot that meets a walker (<see cref="Raycast"/>, no colliders) knocks them down: thrown along the
     /// shot, they fall flat, lie still for about 3 s, then sink away into the pool (<see cref="KnockDown"/>; non-graphic).
+    /// CB 4.2: while the trigger is held the weapon's auto-aim can track a walker (<see cref="NearestInCone"/>).
     /// Pooled; anchors are precomputed every 12 m of pavement in a 100 m grid. Materials: a small palette of
     /// <see cref="RuntimeMaterials.NewLit"/> copies shared by every walker (SRP-batched, no property blocks).
     /// </summary>
@@ -353,7 +354,8 @@ namespace VeyraCity.AI
 
         /// <summary>Walkers knocked down since the start (diagnostics, tests).</summary>
         public int KnockedDown { get; private set; }
-        const float WalkerRadius = 0.3f, FallSeconds = 0.35f, DownSeconds = 3.6f, SinkSeconds = 0.5f;
+        // CB 4.2: a 0.4 m hit shape (0.3 was ±0.6 degrees at 30 m: too thin to hit by steering) and a 0.2 s fall that starts fast
+        const float WalkerRadius = 0.4f, FallSeconds = 0.2f, DownSeconds = 3.6f, SinkSeconds = 0.5f, ChestShare = 0.6f;
 
         /// <summary>
         /// CB 3.2: the nearest standing walker that the line from <paramref name="origin"/> along unit
@@ -387,6 +389,46 @@ namespace VeyraCity.AI
                 walker = p.Index;
             }
             return walker >= 0;
+        }
+
+        /// <summary>
+        /// CB 4.2 (weapon auto-aim): the standing walker nearest the centre of the cone from <paramref name="from"/> along
+        /// unit <paramref name="fwd"/> (half-angle <paramref name="coneDeg"/>, 2 m to <paramref name="range"/>), scored like
+        /// the vehicle auto-aim (angle, then distance), and their chest. Allocation-free.
+        /// </summary>
+        public bool NearestInCone(Vector3 from, Vector3 fwd, float coneDeg, float range, out int walker, out Vector3 chest)
+        {
+            walker = -1;
+            chest = default;
+            float best = float.MaxValue, cosMax = Mathf.Cos(coneDeg * Mathf.Deg2Rad);
+            for (int i = 0; i < live.Count; i++)
+            {
+                var p = live[i];
+                if (p.Down || p.Root == null) continue;
+                Vector3 c = p.Root.position + Vector3.up * (p.Height * ChestShare);
+                Vector3 to = c - from;
+                float d = to.magnitude;
+                if (d < 2f || d > range) continue;
+                float cos = Vector3.Dot(fwd, to) / d;
+                if (cos < cosMax) continue;
+                float score = Mathf.Acos(Mathf.Min(1f, cos)) * Mathf.Rad2Deg + d * 0.05f;
+                if (score >= best) continue;
+                best = score;
+                walker = p.Index;
+                chest = c;
+            }
+            return walker >= 0;
+        }
+
+        /// <summary>CB 4.2: where to aim at walker <paramref name="walker"/> now; false once they are down or gone.</summary>
+        public bool ChestOf(int walker, out Vector3 chest)
+        {
+            chest = default;
+            if (walker < 0 || walker >= all.Count) return false;
+            var p = all[walker];
+            if (p.Down || p.Root == null || !p.Go.activeSelf) return false;
+            chest = p.Root.position + Vector3.up * (p.Height * ChestShare);
+            return true;
         }
 
         /// <summary>
@@ -429,7 +471,7 @@ namespace VeyraCity.AI
                 p.DownTime += dt;
                 if (p.DownTime >= DownSeconds) { Recycle(p); live.RemoveAt(i); continue; }
                 float fall = Mathf.Clamp01(p.DownTime / FallSeconds);
-                p.Root.rotation = Quaternion.Slerp(p.DownFrom, p.DownTo, fall * fall);
+                p.Root.rotation = Quaternion.Slerp(p.DownFrom, p.DownTo, 1f - (1f - fall) * (1f - fall));   // ease-out: the hit lands at once
                 p.DownPos += p.DownVel * dt;
                 p.DownVel *= Mathf.Exp(-dt * 4f);
                 float sink = Mathf.Max(0f, p.DownTime - (DownSeconds - SinkSeconds)) * 0.8f;

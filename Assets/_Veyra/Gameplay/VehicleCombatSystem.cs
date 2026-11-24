@@ -14,8 +14,11 @@ namespace VeyraCity.Gameplay
     /// cell. A 10 Hz auto-aim picks the traffic car or rival nearest the centre of a cone ahead (with line of sight) and
     /// slews the turret to it; without a target it fires ahead, dipped <see cref="CombatFormProfile.RestDepressionDeg"/>.
     /// A shot's hit lands when its visible bolt arrives (<see cref="CombatFxPool"/>) and is applied by
-    /// <see cref="LaserImpacts"/>. The auto-aim never picks pedestrians, but a walker the shot meets is knocked down
-    /// (CB 3.2). Allocation-free after <see cref="Bind"/>; the cost is reported to <see cref="FrameCost"/> as "Combat".
+    /// <see cref="LaserImpacts"/>; a walker the shot meets is knocked down (CB 3.2). CB 4.2: while the trigger is held and
+    /// no vehicle is in reach, the auto-aim tracks the walker nearest the centre of a narrower cone (vehicles first), and
+    /// each landed hit is counted by kind for a <c>[Combat]</c> session line in the log. Allocation-free after
+    /// <see cref="Bind"/> (the log line is written once, when the weapon goes); the cost shows in <see cref="FrameCost"/>
+    /// as "Combat".
     /// </summary>
     public sealed class VehicleCombatSystem : MonoBehaviour
     {
@@ -31,6 +34,8 @@ namespace VeyraCity.Gameplay
         bool ownsProfile;
         CombatMath.WeaponState weapon;
         Rigidbody target;
+        int targetWalker = -1;
+        readonly int[] hitsByKind = new int[5];   // by ImpactKind
         float aimYaw, aimPitch, scanTimer, sinceMuzzleAlarm = 99f;
         int barrel;
         /// <summary>Walkers this close to a firing turret run from it, m (at most every 0.4 s).</summary>
@@ -43,6 +48,10 @@ namespace VeyraCity.Gameplay
         public float Energy01 => profile != null && profile.EnergyMax > 0f ? weapon.Energy / profile.EnergyMax : 0f;
         /// <summary>The body the turret is tracking, or null.</summary>
         public Rigidbody Target => target;
+        /// <summary>CB 4.2: the walker the turret is tracking (a <see cref="Pedestrians"/> handle), or -1.</summary>
+        public int TargetWalker => targetWalker;
+        /// <summary>CB 4.2: landed hits of one kind since this weapon was bound.</summary>
+        public int Hits(ImpactKind kind) => hitsByKind[(int)kind];
         public int ShotsFired { get; private set; }
         public CombatFxPool Fx => fx;
         public VehicleTransformation Form => form;
@@ -95,31 +104,40 @@ namespace VeyraCity.Gameplay
                 weapon.Tick(dt, profile);
                 sinceMuzzleAlarm += dt;
                 bool armed = WeaponsFree && form != null && form.IsAssault && form.Turret != null;
-                Aim(dt, armed);
+                Aim(dt, armed, intent.Fire);
                 if (armed && intent.Fire && weapon.TryFire(profile)) Fire();
                 fx.Tick(dt);
             }
             FrameCost.Stop("Combat", t0);
         }
 
-        void Aim(float dt, bool armed)
+        void Aim(float dt, bool armed, bool firing)
         {
             var turret = form != null ? form.Turret : null;
             if (turret == null) return;
-            if (!armed) target = null;
+            if (!armed) { target = null; targetWalker = -1; }
             else
             {
+                if (!firing) targetWalker = -1;   // people are tracked only while the trigger is held
                 scanTimer -= dt;
                 if (scanTimer <= 0f)
                 {
                     scanTimer = 1f / Mathf.Max(1f, profile.AutoAimHz);
-                    FindTarget(turret.Pitch.position);
+                    FindTarget(turret.Pitch.position, firing);
                 }
             }
             float wantYaw = 0f, wantPitch = profile.RestDepressionDeg;
-            if (target != null)
+            Vector3 aimAt = default;
+            bool tracking = false;
+            if (target != null) { aimAt = target.worldCenterOfMass; tracking = true; }
+            else if (targetWalker >= 0)
             {
-                var a = CombatMath.AimAngles(vehicle.transform.rotation, turret.Pitch.position, target.worldCenterOfMass);
+                tracking = walkers != null && walkers.ChestOf(targetWalker, out aimAt);
+                if (!tracking) targetWalker = -1;   // down or gone
+            }
+            if (tracking)
+            {
+                var a = CombatMath.AimAngles(vehicle.transform.rotation, turret.Pitch.position, aimAt);
                 wantYaw = Mathf.Clamp(a.x, -profile.MaxYawDeg, profile.MaxYawDeg);
                 wantPitch = Mathf.Clamp(a.y, -profile.MaxElevationDeg, profile.MaxDepressionDeg);
             }
@@ -130,9 +148,10 @@ namespace VeyraCity.Gameplay
             if (form.Deploy01 > 0f) turret.Pose(form.Deploy01);
         }
 
-        void FindTarget(Vector3 from)
+        void FindTarget(Vector3 from, bool firing)
         {
             target = null;
+            targetWalker = -1;
             float best = float.MaxValue;
             Vector3 fwd = vehicle.transform.forward;
             if (traffic != null)
@@ -153,6 +172,12 @@ namespace VeyraCity.Gameplay
                 }
             if (target != null && (!Cast(from, target.worldCenterOfMass - from, profile.RangeMetres, out var hit) || hit.rigidbody != target))
                 target = null;   // something is in the way
+            // CB 4.2: no vehicle in reach and the trigger held: the walker nearest the centre of a narrower cone, if nothing
+            // solid stands between (walkers have no colliders, so any physics hit short of them blocks the shot)
+            if (target == null && firing && walkers != null && walkers.enabled && walkers.gameObject.activeInHierarchy
+                && walkers.NearestInCone(from, fwd, profile.WalkerAimConeDeg, profile.WalkerAimRange, out int walker, out Vector3 chest)
+                && !Cast(from, chest - from, Vector3.Distance(from, chest), out _))
+                targetWalker = walker;
         }
 
         void Score(Rigidbody rb, Vector3 from, Vector3 fwd, ref float best)
@@ -231,7 +256,7 @@ namespace VeyraCity.Gameplay
 
         void OnArrived(LaserImpact hit)
         {
-            LaserImpacts.Apply(hit, fx, walkers, profile);
+            hitsByKind[(int)LaserImpacts.Apply(hit, fx, walkers, profile)]++;
             Impact?.Invoke(hit);
         }
 
@@ -241,8 +266,15 @@ namespace VeyraCity.Gameplay
                 fx.PlayTransform(t.transform.position, f == VehicleTransformation.Form.Deploying);
         }
 
+        /// <summary>CB 4.2: the session summary logged when the weapon goes: playtest evidence in Player.log.</summary>
+        public string SessionLine() =>
+            $"[Combat] session: {ShotsFired} shots; hits: traffic {Hits(ImpactKind.Traffic) + Hits(ImpactKind.Wreck)} " +
+            $"({Hits(ImpactKind.Wreck)} wrecked), people {Hits(ImpactKind.Walker)}, other bodies {Hits(ImpactKind.Body)}, " +
+            $"walls/road {Hits(ImpactKind.Static)}";
+
         void OnDestroy()
         {
+            if (ShotsFired > 0) Debug.Log(SessionLine());   // once per car: F5 swaps, respawns and quitting all end a session
             if (form != null) form.FormChanged -= OnFormChanged;
             if (fx != null) Kill(fx.gameObject);
             if (ownsProfile && profile != null) Kill(profile);
