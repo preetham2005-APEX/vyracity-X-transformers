@@ -128,7 +128,7 @@ namespace VeyraCity.Gameplay
             foreach (var arg in a)
             {
                 // Automated verification runs must keep ticking without focus and keep the window size they were given.
-                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg == "-autotest") { automated = true; Application.runInBackground = true; }
+                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg.StartsWith("-veyraCombatTest") || arg == "-autotest") { automated = true; Application.runInBackground = true; }
                 if (arg.StartsWith("-screen-")) keepDisplay = true;
             }
             cam = chaseCamera != null ? chaseCamera.GetComponent<Camera>() : Camera.main;
@@ -1004,6 +1004,9 @@ namespace VeyraCity.Gameplay
         }
         float shotEvery = 6f;
         bool tour, noTraffic;
+        ScriptedCombat combatTrigger;   // QA: the -veyraCombatTest playtest's trigger, else null (the player's input)
+        float combatTestSeconds;
+        string combatTestDir;
 
         void ParseArgs()
         {
@@ -1028,7 +1031,11 @@ namespace VeyraCity.Gameplay
                 { Time.fixedDeltaTime = 1f / hz; Debug.Log($"[Veyra] fixed timestep {Time.fixedDeltaTime * 1000f:0.0} ms ({hz:0} Hz), catch-up cap {Time.maximumDeltaTime * 1000f:0} ms"); }
                 // Phase E follow-up (D2): street life off one system at a time, to measure each one's CPU cost on the routes
                 if (args[i] == "-veyraNoPeds") { var ps = GetComponentInChildren<Pedestrians>(true); if (ps != null) ps.gameObject.SetActive(false); }
+                if (args[i] == "-veyraCombatTest" && i + 2 < args.Length
+                    && float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cs))
+                { combatTestSeconds = Mathf.Clamp(cs, 5f, 600f); combatTestDir = args[i + 2]; }
             }
+            if (combatTestSeconds > 0f) { demo = true; demoRaceId = null; combatTrigger = new ScriptedCombat(); StartCoroutine(CombatPlaytest()); }
             if (!string.IsNullOrEmpty(shotDir)) StartCoroutine(Shots());
             if (tour) { demo = true; StartCoroutine(Tour()); }
             if (!string.IsNullOrEmpty(reviewDir)) { demo = true; tour = true; StartCoroutine(ReviewShots()); }
@@ -1047,6 +1054,84 @@ namespace VeyraCity.Gameplay
                 if (Current == State.Race && race.Player != null) label += $"_{race.State}_P{race.Player.Position}";
                 ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(shotDir, $"shot_{n++:000}_{label}.png"));
             }
+        }
+
+        /// <summary>
+        /// QA playtest (<c>-veyraCombatTest seconds dir</c>): free roam on the autopilot while a scripted trigger transforms
+        /// the car and fires bursts (2 s on, 1.5 s off; the auto-aim picks traffic and, while firing, people). Screenshots
+        /// of the deploy flash, a burst every 10 s, a walker 0.35 s after a knockdown, a wreck's smoke 1.5 s after, and the
+        /// aftermath; a [CombatTest] line every 5 s and one per hitch over 50 ms (frames saving a screenshot are left out);
+        /// then a summary (hits by kind, walkers knocked down and alarmed, frame times firing and not) and quit.
+        /// </summary>
+        System.Collections.IEnumerator CombatPlaytest()
+        {
+            System.IO.Directory.CreateDirectory(combatTestDir);
+            int snaps = 0, skipFrames = 0;
+            void Snap(string label)
+            {
+                ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(combatTestDir, $"{snaps++:00}_{label}.png"));
+                // shortcut: skips 2 frames for the PNG encode, which sometimes spills into a third (a hitch line right
+                // after a screenshot is suspect); skip more frames if a hitch analysis depends on it
+                skipFrames = 2;
+            }
+            while (player == null || playerCombat == null || Current != State.FreeRoam) yield return null;
+            yield return new WaitForSecondsRealtime(8f);   // cells, traffic and walkers settle around the car
+            var peds = GetComponentInChildren<Pedestrians>();
+            int down0 = peds != null ? peds.KnockedDown : 0, alarms0 = peds != null ? peds.AlarmsRaised : 0;
+            int lastDown = down0, lastWrecks = 0, knockSnaps = 0, wreckSnaps = 0, nf = 0, ni = 0, hitchLogs = 0;
+            float knockSnapAt = -1f, wreckSnapAt = -1f;
+            var firingMs = new float[16384];
+            var idleMs = new float[16384];
+            combatTrigger.Toggle = true;
+            yield return new WaitForSecondsRealtime(0.12f);   // the deploy flash lives 0.3 s
+            Snap("deploy_flash");
+            float t0 = Time.realtimeSinceStartup, nextLog = 5f, nextBurstSnap = 1f;
+            while (Time.realtimeSinceStartup - t0 < combatTestSeconds)
+            {
+                float t = Time.realtimeSinceStartup - t0;
+                combatTrigger.Fire = t % 3.5f < 2f;
+                float ms = Time.unscaledDeltaTime * 1000f;
+                int down = peds != null ? peds.KnockedDown : 0;
+                int wrecks = playerCombat != null ? playerCombat.Hits(ImpactKind.Wreck) : 0;
+                if (skipFrames > 0) skipFrames--;
+                else
+                {
+                    if (combatTrigger.Fire) { if (nf < firingMs.Length) firingMs[nf++] = ms; }
+                    else if (ni < idleMs.Length) idleMs[ni++] = ms;
+                    if (ms > 50f && hitchLogs++ < 12)
+                        Debug.Log($"[CombatTest] hitch {ms:0} ms at t={t:0.0} s, firing {combatTrigger.Fire}, shots {(playerCombat != null ? playerCombat.ShotsFired : 0)}, " +
+                                  $"wrecks {wrecks}, knocked down {down - down0}, {(player != null ? player.State.SpeedKmh : 0f):0} km/h");
+                }
+                // pictures a moment after the event: a walker lying down (0.2 s fall), a wreck's smoke rising
+                if (down > lastDown) { lastDown = down; if (knockSnaps < 6 && knockSnapAt < 0f) knockSnapAt = t + 0.35f; }
+                if (knockSnapAt >= 0f && t >= knockSnapAt) { knockSnapAt = -1f; Snap($"knockdown_{++knockSnaps}"); }
+                if (wrecks > lastWrecks) { lastWrecks = wrecks; if (wreckSnaps < 4 && wreckSnapAt < 0f) wreckSnapAt = t + 1.5f; }
+                if (wreckSnapAt >= 0f && t >= wreckSnapAt) { wreckSnapAt = -1f; Snap($"wreck_smoke_{++wreckSnaps}"); }
+                if (combatTrigger.Fire && t >= nextBurstSnap) { nextBurstSnap += 10f; Snap("burst"); }
+                if (t >= nextLog && player != null && playerCombat != null)
+                {
+                    nextLog += 5f;
+                    Debug.Log($"[CombatTest] t={t:0} s at {player.transform.position:F0}, {player.State.SpeedKmh:0} km/h | {playerCombat.SessionLine()} | " +
+                              $"walkers live {(peds != null ? peds.LiveCount : 0)}, knocked down {down - down0} | traffic cars {(traffic != null ? traffic.Cars.Count : 0)}");
+                }
+                yield return null;
+            }
+            combatTrigger.Fire = false;
+            yield return new WaitForSecondsRealtime(0.5f);
+            Snap("aftermath");
+            string Frames(float[] a, int n)
+            {
+                if (n == 0) return "none";
+                Array.Sort(a, 0, n);
+                float sum = 0f;
+                for (int i = 0; i < n; i++) sum += a[i];
+                return $"avg {sum / n:0.0} ms, p99 {a[Mathf.Min(n - 1, (int)(n * 0.99f))]:0.0} ms, max {a[n - 1]:0.0} ms over {n} frames";
+            }
+            Debug.Log($"[CombatTest] summary: {(playerCombat != null ? playerCombat.SessionLine() : "no weapon")} | walkers knocked down " +
+                      $"{lastDown - down0}, alarmed {(peds != null ? peds.AlarmsRaised : 0) - alarms0} | frames firing: {Frames(firingMs, nf)}; " +
+                      $"not firing: {Frames(idleMs, ni)} | {snaps} screenshots in {combatTestDir}");
+            yield return new WaitForSecondsRealtime(1f);
+            Application.Quit();
         }
 
         /// <summary>Automated walkthrough for build verification: menu, garage, a race on autopilot, free roam.</summary>
@@ -1155,7 +1240,8 @@ namespace VeyraCity.Gameplay
             playerForm = player.gameObject.AddComponent<VehicleTransformation>();
             playerForm.Bind(player, db.CombatForm);
             playerCombat = player.gameObject.AddComponent<VehicleCombatSystem>();
-            playerCombat.Bind(player, playerForm, input, db.CombatForm, traffic, null, GetComponentInChildren<Pedestrians>());
+            playerCombat.Bind(player, playerForm, combatTrigger != null ? combatTrigger : (VeyraCity.Core.ICombatIntentSource)input, db.CombatForm, traffic, null,
+                              GetComponentInChildren<Pedestrians>());
             playerForm.FormChanged += OnPlayerFormChanged;   // CB 4.3: the camera feels the transformation and every shot
             playerCombat.Fired += OnPlayerFired;
             if (player.TryGetComponent<CarLampFX>(out var playerLamps)) playerLamps.AddRealLights();   // headlight pool on the road, tail/brake spill behind

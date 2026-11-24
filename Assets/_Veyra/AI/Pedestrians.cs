@@ -354,6 +354,8 @@ namespace VeyraCity.AI
 
         /// <summary>Walkers knocked down since the start (diagnostics, tests).</summary>
         public int KnockedDown { get; private set; }
+        /// <summary>Walkers out on the streets now (playtest logs).</summary>
+        public int LiveCount => live.Count;
         // CB 4.2: a 0.4 m hit shape (0.3 was ±0.6 degrees at 30 m: too thin to hit by steering) and a 0.2 s fall that starts fast
         const float WalkerRadius = 0.4f, FallSeconds = 0.2f, DownSeconds = 3.6f, SinkSeconds = 0.5f, ChestShare = 0.6f;
 
