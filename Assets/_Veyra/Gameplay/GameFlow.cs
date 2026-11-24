@@ -128,7 +128,7 @@ namespace VeyraCity.Gameplay
             foreach (var arg in a)
             {
                 // Automated verification runs must keep ticking without focus and keep the window size they were given.
-                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg.StartsWith("-veyraCombatTest") || arg == "-autotest") { automated = true; Application.runInBackground = true; }
+                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg.StartsWith("-veyraCombatTest") || arg == "-veyraRaceStartTest" || arg == "-veyraShuntTest" || arg == "-veyraCameraTour" || arg == "-autotest") { automated = true; Application.runInBackground = true; }
                 if (arg.StartsWith("-screen-")) keepDisplay = true;
             }
             cam = chaseCamera != null ? chaseCamera.GetComponent<Camera>() : Camera.main;
@@ -528,7 +528,7 @@ namespace VeyraCity.Gameplay
                 // which renderers draw the road here, with which material, and do their meshes carry UV1 yet
                 var probePt = rt0.position + rt0.forward * 10f;
                 var sb = new System.Text.StringBuilder(" roadUnder:");
-                if (Physics.Raycast(probePt + Vector3.up * 5f, Vector3.down, out var gHit, 12f, ~(1 << CarReflectionProbe.CarLayer), QueryTriggerInteraction.Ignore))
+                if (Physics.Raycast(probePt + Vector3.up * 5f, Vector3.down, out var gHit, 12f, VeyraCity.Core.VeyraLayers.WorldMask, QueryTriggerInteraction.Ignore))
                 {
                     sb.Append($"(collider {gHit.collider.name}");
                     // the renderer that owns that collider (eased ribbons keep theirs on a child), with its slots and UV1 state
@@ -642,8 +642,8 @@ namespace VeyraCity.Gameplay
                     var tng = new Vector3(park.Tangent.x, 0f, park.Tangent.z).normalized;
                     var rgt = new Vector3(tng.z, 0f, -tng.x);
                     var spot = park.Point + rgt * (WorldData.Roads[park.Road].Data.width * 0.28f);
-                    float ride = bt.position.y - WorldData.GroundHeight(bt.position + Vector3.up * 3f, bt.position.y - 0.35f, ~(1 << CarReflectionProbe.CarLayer));
-                    spot.y = WorldData.GroundHeight(spot + Vector3.up * 3f, spot.y, ~(1 << CarReflectionProbe.CarLayer)) + Mathf.Clamp(ride, 0f, 1.2f);
+                    float ride = bt.position.y - WorldData.GroundHeight(bt.position + Vector3.up * 3f, bt.position.y - 0.35f);
+                    spot.y = WorldData.GroundHeight(spot + Vector3.up * 3f, spot.y) + Mathf.Clamp(ride, 0f, 1.2f);
                     player.Body.isKinematic = true;
                     player.transform.SetPositionAndRotation(spot, Quaternion.LookRotation(tng, Vector3.up));
                     player.Body.position = spot;
@@ -760,7 +760,7 @@ namespace VeyraCity.Gameplay
             Vector3 groundPos = player != null ? player.transform.position : Vector3.zero;
             Quaternion groundRot = player != null ? player.transform.rotation : Quaternion.identity;
             // terrain height anywhere (WorldData.GroundHeight only probes 30 m above its point)
-            float Ground(Vector3 p) => Physics.Raycast(new Vector3(p.x, 900f, p.z), Vector3.down, out var gh, 1200f, ~(1 << CarReflectionProbe.CarLayer), QueryTriggerInteraction.Ignore) ? gh.point.y : 0f;
+            float Ground(Vector3 p) => Physics.Raycast(new Vector3(p.x, 900f, p.z), Vector3.down, out var gh, 1200f, VeyraCity.Core.VeyraLayers.WorldMask, QueryTriggerInteraction.Ignore) ? gh.point.y : 0f;
             if (player != null)
             {
                 if (chaseCamera != null) chaseCamera.enabled = false;
@@ -1004,7 +1004,25 @@ namespace VeyraCity.Gameplay
         }
         float shotEvery = 6f;
         bool tour, noTraffic;
-        ScriptedCombat combatTrigger;   // QA: the -veyraCombatTest playtest's trigger, else null (the player's input)
+        internal ScriptedCombat combatTrigger;   // QA: the -veyraCombatTest playtest's trigger (or a QaScenarios one), else null (the player's input)
+
+        /// <summary>P0 QA: a catalog car with the full runtime build (paint, lean, shadow, damage, lamps) but no driver, at <paramref name="pose"/>.</summary>
+        internal VehicleController QaSpawnCar(string carId, Pose pose)
+        {
+            var entry = db.Car(carId);
+            return SpawnCar(entry, entry.Definition, entry.DefaultPaint, pose, true);
+        }
+
+        /// <summary>P0 QA: the player becomes the catalog car <paramref name="carId"/> at <paramref name="pose"/> (the F5 test drive, by id; the save is not touched).</summary>
+        internal VehicleController QaSwapCar(string carId, Pose pose)
+        {
+            string own = save.CurrentCar;
+            save.CurrentCar = carId;
+            SpawnPlayer(pose);
+            save.CurrentCar = own;
+            testDriveCar = carId;
+            return player;
+        }
         float combatTestSeconds;
         string combatTestDir;
 
@@ -1033,8 +1051,9 @@ namespace VeyraCity.Gameplay
                 if (args[i] == "-veyraNoPeds") { var ps = GetComponentInChildren<Pedestrians>(true); if (ps != null) ps.gameObject.SetActive(false); }
                 if (args[i] == "-veyraCombatTest" && i + 2 < args.Length
                     && float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cs))
-                { combatTestSeconds = Mathf.Clamp(cs, 5f, 600f); combatTestDir = args[i + 2]; }
+                { combatTestSeconds = Mathf.Clamp(cs, 5f, 600f); combatTestDir = System.IO.Path.GetFullPath(args[i + 2]); }   // a relative folder would land inside VeyraCity_Data (P0: "Failed to store screen shot")
             }
+            QaScenarios.Install(this, args);   // P0: -veyraRaceStartTest N, -veyraShuntTest, -veyraCameraTour
             if (combatTestSeconds > 0f) { demo = true; demoRaceId = null; combatTrigger = new ScriptedCombat(); StartCoroutine(CombatPlaytest()); }
             if (!string.IsNullOrEmpty(shotDir)) StartCoroutine(Shots());
             if (tour) { demo = true; StartCoroutine(Tour()); }

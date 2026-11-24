@@ -176,6 +176,9 @@ namespace VeyraCity.AI
         readonly List<int> gone = new List<int>();
         readonly List<(float d2, int idx)> want = new List<(float, int)>();
 
+        /// <summary>QA scenarios (P0): one parked car at an exact place (the caller destroys it; the system does not track it).</summary>
+        public GameObject SpawnQa(Vector3 position, Vector3 forward) => Spawn(new Slot { Pos = position, Dir = forward, Model = 0, Paint = new Color(0.55f, 0.1f, 0.1f) });
+
         GameObject Spawn(Slot sl)
         {
             if (!pools.TryGetValue(sl.Model, out var pool)) pools[sl.Model] = pool = new Stack<GameObject>();
@@ -185,6 +188,7 @@ namespace VeyraCity.AI
             {
                 go = Instantiate(Prefabs[sl.Model], transform);
                 if (go.GetComponentInChildren<Collider>() == null) go.AddComponent<BoxCollider>().size = new Vector3(1.8f, 1.4f, 4.4f);
+                foreach (var col in go.GetComponentsInChildren<Collider>(true)) col.gameObject.layer = VeyraCity.Core.VeyraLayers.Vehicle;   // P1: wheels see the road, not this car
                 var rb = go.GetComponent<Rigidbody>();
                 if (rb == null) rb = go.AddComponent<Rigidbody>();
                 rb.mass = 1350f;

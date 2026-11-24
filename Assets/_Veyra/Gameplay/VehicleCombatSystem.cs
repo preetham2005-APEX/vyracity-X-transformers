@@ -246,7 +246,7 @@ namespace VeyraCity.Gameplay
             float travelled = 0f;
             for (int k = 0; k < 4; k++)
             {
-                if (!Physics.Raycast(origin + dir * travelled, dir, out hit, range - travelled, Physics.DefaultRaycastLayers,
+                if (!Physics.Raycast(origin + dir * travelled, dir, out hit, range - travelled, VeyraCity.Core.VeyraLayers.CombatMask,
                                      QueryTriggerInteraction.Ignore)) return false;
                 if (hit.rigidbody == null || hit.rigidbody != own) return true;
                 travelled += hit.distance + 0.05f;

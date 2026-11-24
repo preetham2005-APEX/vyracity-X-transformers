@@ -504,6 +504,7 @@ namespace VeyraCity.Testing
             driving = false;
             StreamingSnapshot(false);
             Debug.Log("[AutoTest] " + FrameCost.Report());
+            if (VehicleEventLog.Enabled) Debug.Log("[VPhys] summary (all vehicles): " + VehicleEventLog.Summary());   // P0: -veyraPhysicsLog
             Debug.Log($"[AutoTest] physics steps per frame: max {physMax}, frames with >=3 {physOver3}, >=5 {physOver5}, " +
                       $"of {physFrames} frames; fixed step {Time.fixedDeltaTime * 1000f:0.0} ms, catch-up cap {Time.maximumDeltaTime * 1000f:0} ms");   // A2: worst frames with their top system (hitch attribution)
             report.end_reason = endReason;

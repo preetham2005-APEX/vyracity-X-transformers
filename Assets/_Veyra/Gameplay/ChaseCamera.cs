@@ -170,7 +170,7 @@ namespace VeyraCity.Gameplay
             float allowed = want;
             if (want > 0.1f)
             {
-                int hits = Physics.SphereCastNonAlloc(pivot, 0.3f, toCam / want, castHits, want, ~(1 << CarReflectionProbe.CarLayer), QueryTriggerInteraction.Ignore);
+                int hits = Physics.SphereCastNonAlloc(pivot, 0.3f, toCam / want, castHits, want, VeyraCity.Core.VeyraLayers.WorldMask, QueryTriggerInteraction.Ignore);
                 for (int i = 0; i < hits; i++)
                 {
                     var h = castHits[i];

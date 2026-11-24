@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using VeyraCity.Core;
 using VeyraCity.VehiclePhysics;
 using VeyraCity.World;
 
@@ -67,6 +68,8 @@ namespace VeyraCity.Gameplay
             }
             if (toRoad == Vector3.zero) toRoad = Vector3.ProjectOnPlane(car.transform.forward * (car.Controls.WantsReverse ? -1f : 1f), Vector3.up).normalized;
             var rb = car.Body;
+            if (VehicleEventLog.Enabled)
+                VehicleEventLog.Event("stuck_nudge", car.name, p, $"dv up {NudgeUp:0.0} + {NudgeToRoad:0.0} m/s toward the road; throttle {car.Controls.Throttle:0.00}, brake {car.Controls.Brake:0.00}, handbrake {car.Controls.Handbrake:0.00}, {car.State.Speed * 3.6f:0.0} km/h");
             rb.AddForce(Vector3.up * NudgeUp + toRoad * NudgeToRoad, ForceMode.VelocityChange);
             Nudges++;
             Recovered?.Invoke(this, "nudge");
@@ -108,6 +111,7 @@ namespace VeyraCity.Gameplay
             float width = WorldData.Roads[hit.Road].Data.width;
             Vector3 spot = hit.Point + right * (width * 0.25f);
             spot.y = WorldData.GroundHeight(spot + Vector3.up * 5f, hit.Point.y) + 0.6f;
+            if (VehicleEventLog.Enabled) VehicleEventLog.Event("stuck_respawn", car.name, p, $"to road {road.Data.id} s={hit.S:0}, {Vector3.Distance(p, spot):0.0} m away");
             car.ResetTo(spot, Quaternion.LookRotation(tangent, Vector3.up));
             Respawns++;
             Recovered?.Invoke(this, "respawn");

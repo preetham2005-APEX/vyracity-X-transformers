@@ -351,7 +351,7 @@ namespace VeyraCity.World
         }
 
         /// <summary>Ground height by raycast (world colliders), falling back to <paramref name="fallback"/>.</summary>
-        public static float GroundHeight(Vector3 p, float fallback, int mask = ~0)
+        public static float GroundHeight(Vector3 p, float fallback, int mask = VeyraCity.Core.VeyraLayers.WorldMask)
         {
             if (Physics.Raycast(new Vector3(p.x, p.y + 30f, p.z), Vector3.down, out var hit, 80f, mask, QueryTriggerInteraction.Ignore))
                 return hit.point.y;

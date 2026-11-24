@@ -69,7 +69,7 @@ namespace VeyraCity.Gameplay
         {
             if (car == null || shadow == null) return;
             Vector3 origin = car.transform.position + Vector3.up * 1.5f;
-            int count = Physics.RaycastNonAlloc(origin, Vector3.down, hits, 6f, ~0, QueryTriggerInteraction.Ignore);
+            int count = Physics.RaycastNonAlloc(origin, Vector3.down, hits, 6f, VeyraCity.Core.VeyraLayers.WorldMask, QueryTriggerInteraction.Ignore);
             float best = float.MaxValue;
             RaycastHit ground = default;
             for (int i = 0; i < count; i++)

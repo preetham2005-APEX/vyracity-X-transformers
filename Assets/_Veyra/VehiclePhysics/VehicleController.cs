@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
+using VeyraCity.Core;
 
 namespace VeyraCity.VehiclePhysics
 {
@@ -25,6 +27,8 @@ namespace VeyraCity.VehiclePhysics
         const float LowSpeed = 3f;
         const float AirDensity = 1.225f;
 
+        [Tooltip("What a wheel may stand on. Empty (0) = VeyraLayers.WorldMask: everything except the Vehicle and Debris layers, so a wheel never reads another car, a wreck or a loose panel as ground (P1)")]
+        [SerializeField] LayerMask wheelMask;
         [SerializeField] VehicleDefinition definition;
         [SerializeField] Transform[] wheelVisuals = new Transform[WheelCount];
         [SerializeField] Transform[] caliperVisuals = new Transform[WheelCount];
@@ -74,12 +78,19 @@ namespace VeyraCity.VehiclePhysics
         int driftDir;
         float driftBlend, driftExitTimer, driftSpeed, airTime, flipTimer;
         Vector3 tyreForceSum;
+        // P0 vehicle event log (VehicleEventLog): rising-edge latches per wheel and the current lift episode
+        readonly bool[] logBump = new bool[WheelCount], logClamp = new bool[WheelCount], logOnBody = new bool[WheelCount];
+        float liftTime, liftStartY, liftPeakY, liftMaxVy;
+        int liftMinGrounded;
+        bool liftReported;
         // Stance trim (SetSuspensionTrim): the current values move toward the targets inside the physics step
         float trimHeight, trimSpring = 1f, trimDamper = 1f;
         float trimHeightTarget, trimSpringTarget = 1f, trimDamperTarget = 1f;
         float trimHeightRate, trimSpringRate, trimDamperRate;
 
         public VehicleDefinition Definition => definition;
+        /// <summary>The layers the wheel casts see; <see cref="VeyraLayers.WorldMask"/> unless a mask was set.</summary>
+        public LayerMask WheelMask { get => wheelMask.value != 0 ? wheelMask : (LayerMask)VeyraLayers.WorldMask; set => wheelMask = value; }
         public Rigidbody Body => rb;
         public VehicleState State => state;
         public VehicleControls Controls => controls;
@@ -134,6 +145,7 @@ namespace VeyraCity.VehiclePhysics
         void OnCollisionEnter(Collision c)
         {
             TimeSinceCollision = 0f;
+            if (VehicleEventLog.Enabled) LogCollision(c);
             Collided?.Invoke(this, c);
             GlanceOffWall(c, true);
         }
@@ -357,12 +369,14 @@ namespace VeyraCity.VehiclePhysics
                     w.ContactNormal = hit.normal;
                     w.Surface = ResolveSurface(hit.collider, hit.point);
                     grounded++;
+                    if (VehicleEventLog.Enabled) LogWheelOnBody(i, hit);
                 }
                 else
                 {
                     length = rest;
                     w.Grounded = false;
                     w.Surface = null;
+                    logOnBody[i] = false;
                 }
 
                 float compression = rest - length;
@@ -378,8 +392,14 @@ namespace VeyraCity.VehiclePhysics
                     float minLength = rest - sus.Travel;
                     float bumpStop = length < minLength ? sus.BumpStopRate * (minLength - length) : 0f;
                     w.Load = spring + damper + bumpStop;
+                    if (VehicleEventLog.Enabled)
+                    {
+                        bool onStop = bumpStop > 0f;
+                        if (onStop && !logBump[i]) LogWheel("bump_stop", i, $"{minLength - length:0.000} m past the {sus.Travel:0.000} m travel, bump-stop force {bumpStop:0} N, {rb.linearVelocity.magnitude * 3.6f:0} km/h, vy {rb.linearVelocity.y:0.00}");
+                        logBump[i] = onStop;
+                    }
                 }
-                else w.Load = 0f;
+                else { w.Load = 0f; logBump[i] = false; }
             }
 
             // Anti-roll bars.
@@ -396,6 +416,12 @@ namespace VeyraCity.VehiclePhysics
             for (int i = 0; i < WheelCount; i++)
             {
                 ref WheelState w = ref wheels[i];
+                if (VehicleEventLog.Enabled)
+                {
+                    bool clamped = w.Grounded && w.Load > maxLoad;
+                    if (clamped && !logClamp[i]) LogWheel("load_clamp", i, $"load {w.Load:0} N over the 3 m g clamp {maxLoad:0} N, compression {w.Compression:0.000} m, {rb.linearVelocity.magnitude * 3.6f:0} km/h");
+                    logClamp[i] = clamped;
+                }
                 w.Load = w.Grounded ? Mathf.Clamp(w.Load, 0f, maxLoad) : 0f;
                 if (w.Load > 0f)
                 {
@@ -660,6 +686,7 @@ namespace VeyraCity.VehiclePhysics
             state.DriftBlend = driftBlend;
             state.AirTime = airTime;
             state.SimTime += dt;
+            if (VehicleEventLog.Enabled) TrackLift(dt, grounded);
 
             Stepped?.Invoke(this);
         }
@@ -871,12 +898,13 @@ namespace VeyraCity.VehiclePhysics
         {
             best = default;
             length = restLength;
+            int mask = WheelMask.value;
             float share = WheelSphereShare;
             if (share > 0.05f)
             {
                 float s = radius * Mathf.Clamp(share, 0.1f, 1f);
                 Vector3 start = origin + direction * (radius - s);   // sphere bottom = tyre bottom
-                int n = Physics.SphereCastNonAlloc(start, s, direction, hitBuffer, restLength, ~0, QueryTriggerInteraction.Ignore);
+                int n = Physics.SphereCastNonAlloc(start, s, direction, hitBuffer, restLength, mask, QueryTriggerInteraction.Ignore);
                 float bestD = float.MaxValue;
                 bool any = false;
                 for (int i = 0; i < n; i++)
@@ -893,7 +921,7 @@ namespace VeyraCity.VehiclePhysics
                     return true;
                 }
             }
-            int count = Physics.RaycastNonAlloc(origin, direction, hitBuffer, restLength + radius, ~0, QueryTriggerInteraction.Ignore);
+            int count = Physics.RaycastNonAlloc(origin, direction, hitBuffer, restLength + radius, mask, QueryTriggerInteraction.Ignore);
             float bestDistance = float.MaxValue;
             bool found = false;
             for (int i = 0; i < count; i++)
@@ -948,10 +976,13 @@ namespace VeyraCity.VehiclePhysics
             }
         }
 
-        /// <summary>Teleports the car and clears all motion (respawn, tests).</summary>
-        public void ResetTo(Vector3 position, Quaternion rotation)
+        /// <summary>Teleports the car and clears all motion (respawn, tests). The compiler fills in the caller for the event log.</summary>
+        public void ResetTo(Vector3 position, Quaternion rotation, [CallerMemberName] string caller = "", [CallerFilePath] string callerFile = "")
         {
             if (rb == null) rb = GetComponent<Rigidbody>();
+            if (VehicleEventLog.Enabled)
+                VehicleEventLog.Event("teleport", name, position, $"{Vector3.Distance(rb.position, position):0.0} m from ({rb.position.x:0.0}, {rb.position.y:0.0}, {rb.position.z:0.0}) at {rb.linearVelocity.magnitude * 3.6f:0} km/h, by {System.IO.Path.GetFileNameWithoutExtension(callerFile)}.{caller}");
+            liftTime = 0f; liftReported = false;
             rb.position = position;
             rb.rotation = rotation;
             transform.SetPositionAndRotation(position, rotation);
@@ -970,6 +1001,57 @@ namespace VeyraCity.VehiclePhysics
                 prevLength[i] = wheels[i].SuspensionLength;
             }
             powertrain?.ForceGear(1);
+        }
+
+        // ---- P0 vehicle event log: edges only, never per step (callers test VehicleEventLog.Enabled first) ----
+        void LogWheel(string kind, int wheel, string detail) =>
+            VehicleEventLog.Event(kind, name, transform.position, $"wheel={WheelNames[wheel]} {detail}");
+
+        /// <summary>A wheel that stands on another body (a car, a wreck, a prop) instead of the road: logged when it starts.</summary>
+        void LogWheelOnBody(int wheel, in RaycastHit hit)
+        {
+            bool onBody = hit.rigidbody != null && hit.rigidbody != rb;
+            if (onBody && !logOnBody[wheel])
+                LogWheel("wheel_on_body", wheel, $"on {hit.rigidbody.name}/{hit.collider.name} (layer {hit.collider.gameObject.layer}, {hit.rigidbody.mass:0} kg, kinematic {hit.rigidbody.isKinematic}), contact {hit.point.y - transform.position.y:0.00} m above the car origin");
+            logOnBody[wheel] = onBody;
+        }
+
+        void LogCollision(Collision c)
+        {
+            float dv = c.impulse.magnitude / Mathf.Max(1f, rb.mass);
+            if (dv < VehicleEventLog.CollisionLogDv) return;
+            var other = c.rigidbody != null ? c.rigidbody.name + "/" + c.collider.name : c.collider.name;
+            VehicleEventLog.Event("collision", name, c.contactCount > 0 ? c.GetContact(0).point : transform.position,
+                $"with {other} dv {dv:0.00} m/s (vertical share {Mathf.Abs(c.impulse.y) / Mathf.Max(1f, rb.mass):0.00}), relative speed {c.relativeVelocity.magnitude:0.0} m/s, other mass {(c.rigidbody != null ? c.rigidbody.mass : 0f):0} kg");
+        }
+
+        /// <summary>
+        /// An airborne episode: at least two wheels off the ground for <see cref="VehicleEventLog.AirborneSeconds"/> with the body
+        /// rising faster than <see cref="VehicleEventLog.AirborneRiseSpeed"/> at some point (a car cornering on two wheels does
+        /// not rise). Logged when both hold, and again with its duration and rise when the wheels are back.
+        /// </summary>
+        void TrackLift(float dt, int grounded)
+        {
+            float vy = rb.linearVelocity.y, y = rb.position.y;
+            if (grounded <= 2)
+            {
+                if (liftTime <= 0f) { liftStartY = liftPeakY = y; liftMaxVy = vy; liftMinGrounded = grounded; liftReported = false; }
+                liftTime += dt;
+                liftMaxVy = Mathf.Max(liftMaxVy, vy);
+                liftPeakY = Mathf.Max(liftPeakY, y);
+                liftMinGrounded = Mathf.Min(liftMinGrounded, grounded);
+                if (!liftReported && liftTime >= VehicleEventLog.AirborneSeconds && liftMaxVy > VehicleEventLog.AirborneRiseSpeed)
+                {
+                    liftReported = true;
+                    VehicleEventLog.Event("airborne_start", name, transform.position, $"{grounded} wheels down, vy {vy:0.00} m/s (peak {liftMaxVy:0.00}), {rb.linearVelocity.magnitude * 3.6f:0} km/h, pitch {transform.eulerAngles.x:0}");
+                }
+            }
+            else if (liftTime > 0f)
+            {
+                if (liftReported)
+                    VehicleEventLog.Event("airborne_end", name, transform.position, $"after {liftTime:0.00} s, rose {liftPeakY - liftStartY:0.00} m, landing vy {vy:0.00} m/s, fewest wheels down {liftMinGrounded}");
+                liftTime = 0f; liftReported = false;
+            }
         }
 
         /// <summary>Sets a forward speed with matching wheel spin (test set-ups, e.g. 100–0 braking).</summary>

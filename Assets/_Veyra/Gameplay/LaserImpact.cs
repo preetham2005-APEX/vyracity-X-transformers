@@ -1,5 +1,6 @@
 using UnityEngine;
 using VeyraCity.AI;
+using VeyraCity.Core;
 using VeyraCity.VehiclePhysics;
 
 namespace VeyraCity.Gameplay
@@ -70,6 +71,7 @@ namespace VeyraCity.Gameplay
                     {
                         kind = ImpactKind.Wreck;
                         Vector3 away = Vector3.ProjectOnPlane(hit.Direction, Vector3.up).normalized;
+                        VehicleEventLog.Impulse("wreck lift", rb, rb.worldCenterOfMass - away * WreckLever, Vector3.up * profile.WreckLiftNs);
                         rb.AddForceAtPosition(Vector3.up * profile.WreckLiftNs, rb.worldCenterOfMass - away * WreckLever, ForceMode.Impulse);
                         if (fx != null) fx.Wreck(rb.transform, hit.Point);
                     }
@@ -78,9 +80,18 @@ namespace VeyraCity.Gameplay
                 else
                 {
                     kind = ImpactKind.Body;
-                    if (!rb.isKinematic) rb.AddForceAtPosition(hit.Direction * hit.Impulse, hit.Point, ForceMode.Impulse);
+                    if (!rb.isKinematic)
+                    {
+                        if (VehicleEventLog.Enabled) VehicleEventLog.Impulse("weapon hit on a body", rb, hit.Point, hit.Direction * hit.Impulse);
+                        rb.AddForceAtPosition(hit.Direction * hit.Impulse, hit.Point, ForceMode.Impulse);
+                    }
+                    else if (VehicleEventLog.Enabled) VehicleEventLog.Event("impulse", rb.name, hit.Point, $"weapon hit on a kinematic body: no push, {hit.Impulse:0} N*s ignored");
                 }
-                if (hit.Damage > 0f && rb.TryGetComponent<CarDamage>(out var damage)) damage.ApplyImpact(hit.Point, hit.Normal, hit.Damage);
+                if (hit.Damage > 0f && rb.TryGetComponent<CarDamage>(out var damage))
+                {
+                    if (VehicleEventLog.Enabled) VehicleEventLog.Event("damage", rb.name, hit.Point, $"dent strength {hit.Damage:0.00}");
+                    damage.ApplyImpact(hit.Point, hit.Normal, hit.Damage);
+                }
             }
             else if (fx != null) fx.Scorch(hit.Point, hit.Normal);
             if (fx != null) fx.Impact(hit.Point, hit.Normal);

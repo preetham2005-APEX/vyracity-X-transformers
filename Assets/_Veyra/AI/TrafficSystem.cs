@@ -211,15 +211,26 @@ namespace VeyraCity.AI
             }
         }
 
-        TrafficCar CreateCar()
+        /// <summary>QA scenarios (P0): one traffic car at an exact place on a road, instead of the random spawner (set <see cref="Density"/> to 0).</summary>
+        public TrafficCar SpawnQa(RoadPath road, float s, int direction, float laneOffset, float speed, int model = 0)
+        {
+            var car = CreateCar(model);   // a fresh car of that model (index into CarPrefabs, wrapped), never a pooled one: QA runs must repeat
+            car.gameObject.SetActive(true);
+            car.Begin(road, s, direction, laneOffset, speed, Paints[0]);
+            cars.Add(car);
+            return car;
+        }
+
+        TrafficCar CreateCar(int model = -1)
         {
             GameObject go;
             if (CarPrefabs != null && CarPrefabs.Length > 0)
             {
-                go = Instantiate(CarPrefabs[UnityEngine.Random.Range(0, CarPrefabs.Length)], transform);
+                go = Instantiate(CarPrefabs[model >= 0 ? model % CarPrefabs.Length : UnityEngine.Random.Range(0, CarPrefabs.Length)], transform);
                 if (go.GetComponentInChildren<Collider>() == null) go.AddComponent<BoxCollider>().size = new Vector3(1.8f, 1.4f, 4.4f);
             }
             else go = ProceduralCar.Build(transform, UnityEngine.Random.Range(0, 3));
+            foreach (var col in go.GetComponentsInChildren<Collider>(true)) col.gameObject.layer = VeyraCity.Core.VeyraLayers.Vehicle;   // P1: wheels see the road, not this car
             var rb = go.GetComponent<Rigidbody>();
             if (rb == null) rb = go.AddComponent<Rigidbody>();
             rb.mass = 1350f;

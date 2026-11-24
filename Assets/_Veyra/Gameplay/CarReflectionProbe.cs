@@ -37,8 +37,9 @@ namespace VeyraCity.Gameplay
 
         public void Bind(VehicleController car)
         {
+            // renderers only: a collider's GameObject stays on the Vehicle layer (the UCX_ / UBX_ nodes keep a disabled renderer)
             foreach (var r in car.GetComponentsInChildren<Renderer>(true))
-                if (!(r is ParticleSystemRenderer) && !(r is TrailRenderer)) r.gameObject.layer = CarLayer;
+                if (!(r is ParticleSystemRenderer) && !(r is TrailRenderer) && !r.TryGetComponent<Collider>(out _)) r.gameObject.layer = CarLayer;
             var go = new GameObject("CarReflectionProbe");
             go.transform.SetParent(transform, false);
             go.transform.localPosition = new Vector3(0f, 1.1f, 0f);

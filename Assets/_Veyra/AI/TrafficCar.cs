@@ -268,6 +268,7 @@ namespace VeyraCity.AI
         {
             TimeSinceContact = 0f;
             if (!Crashed) Crash();
+            VeyraCity.Core.VehicleEventLog.Impulse("weapon hit on traffic", rb, point, impulse);
             rb.AddForceAtPosition(impulse, point, ForceMode.Impulse);
             Hits++;
             if (Wrecked || hitsToWreck <= 0 || Hits < hitsToWreck) return false;

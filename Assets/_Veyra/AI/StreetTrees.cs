@@ -110,7 +110,7 @@ namespace VeyraCity.AI
         static bool Ground(Vector3 pos, out Vector3 ground)
         {
             ground = pos;
-            int n = Physics.RaycastNonAlloc(pos + Vector3.up * 80f, Vector3.down, hits, 200f, ~0, QueryTriggerInteraction.Ignore);
+            int n = Physics.RaycastNonAlloc(pos + Vector3.up * 80f, Vector3.down, hits, 200f, VeyraCity.Core.VeyraLayers.WorldMask, QueryTriggerInteraction.Ignore);
             float best = float.MaxValue;
             Collider top = null;
             for (int i = 0; i < n; i++)

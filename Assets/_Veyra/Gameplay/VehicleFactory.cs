@@ -1,4 +1,5 @@
 using UnityEngine;
+using VeyraCity.Core;
 using VeyraCity.VehiclePhysics;
 
 namespace VeyraCity.Gameplay
@@ -52,7 +53,11 @@ namespace VeyraCity.Gameplay
                 dynamicFriction = 0.15f, staticFriction = 0.15f, bounciness = 0.05f,
                 frictionCombine = PhysicsMaterialCombine.Minimum, bounceCombine = PhysicsMaterialCombine.Minimum,
             };
-            foreach (var c in root.GetComponentsInChildren<Collider>()) c.sharedMaterial = bodyMat;
+            foreach (var c in root.GetComponentsInChildren<Collider>(true))
+            {
+                c.sharedMaterial = bodyMat;
+                c.gameObject.layer = VeyraLayers.Vehicle;   // P1: wheels (and shadow / placement probes) see the road, not this car
+            }
 
             var vc = root.AddComponent<VehicleController>();
             vc.DefaultSurface = defaultSurface;

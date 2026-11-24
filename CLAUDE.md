@@ -28,7 +28,8 @@
 - Pivot: buildings and props at base centre; road modules at the start of the piece; chunks at the chunk's south-west corner at height 0.
 - LOD naming: <name>_LOD0/_LOD1/_LOD2. Collision naming: COL_<name> = non-convex MeshCollider (roads, terrain-like surfaces), UCX_<name> = convex MeshCollider, UBX_<name> = BoxCollider. Collision meshes never render.
 ## Physics
-- Drivable surfaces: non-convex MeshCollider, on the layer(s) included in the vehicle wheel-raycast LayerMask (currently Default; read the vehicle code before changing). Each drivable collider maps to a SurfaceDefinition (Asphalt, Kerb, Cobblestone, Concrete, Dirt, Gravel, Grass, Metal).
+- Drivable surfaces: non-convex MeshCollider, on any layer in the wheel mask (`VehicleController.WheelMask`, default `VeyraLayers.WorldMask` in Core: every layer except Vehicle, Debris, TransparentFX, Ignore Raycast, Water and UI; the world is on Default). Each drivable collider maps to a SurfaceDefinition (Asphalt, Kerb, Cobblestone, Concrete, Dirt, Gravel, Grass, Metal).
+- Layers (ProjectSettings/TagManager.asset, names checked by `VeyraLayersTests`): every vehicle collider (player, rivals, traffic, parked cars) is on **Vehicle** (8); loose debris goes on **Debris** (9). A wheel never stands on another car or a wreck. Ground, shadow, placement and camera probes use `VeyraLayers.WorldMask`; weapons use `VeyraLayers.CombatMask`. Layer 30 is a render layer for renderers only (`CarReflectionProbe.CarLayer`): never put a collider on it.
 - Road heights come only from the validated road profile; max grade per class (MW 5 %, EX 8.5 %, HW 9 %, AR 8 %, CO 10 %, MT/GR 15 %, SV 5 %), no vertical step > 0.05 m between adjacent collider surfaces.
 ## Quality rules
 - Every mesh has LODs (LOD0, LOD1 ≈ 40 % tris, LOD2 ≈ 10 %), except small props < 2 m (LOD0 + LOD1). Large static geometry is chunked (no single mesh > 250 m or > 300k tris).
