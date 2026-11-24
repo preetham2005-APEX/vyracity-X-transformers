@@ -64,7 +64,7 @@ namespace VeyraCity.Gameplay
                     kind = ImpactKind.Traffic;
                     Vector3 right = rb.transform.right;
                     float side = Vector3.Dot(hit.Point - rb.worldCenterOfMass, right) >= 0f ? 1f : -1f;
-                    float impulse = profile != null ? profile.TrafficImpulseNs : hit.Impulse;
+                    float impulse = profile != null && !traffic.Wrecked ? profile.TrafficImpulseNs : hit.Impulse;   // CB 5.2: a wreck takes the normal push
                     int toWreck = profile != null ? profile.TrafficHitsToWreck : 0;
                     if (traffic.Hit(hit.Point + right * (side * SpinLever), hit.Direction * impulse, toWreck))
                     {

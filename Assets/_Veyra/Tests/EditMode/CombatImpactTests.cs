@@ -125,6 +125,12 @@ namespace VeyraCity.Tests
                 Assert.Greater(rb.linearVelocity.y, 1f, "the wreck is lifted");
                 Assert.AreEqual(profile.TrafficHitsToWreck, fx.ScorchCount, "every hit left a mark that rides on the car");
 
+                float vz = rb.linearVelocity.z;
+                LaserImpacts.Apply(hit, fx, null, profile);
+                StepPhysics();
+                Assert.AreEqual(profile.ImpulseNs / rb.mass, rb.linearVelocity.z - vz, 0.1f,
+                                "a wreck takes only the normal push, not the traffic push (CB 5.2: no juggling)");
+
                 go.SetActive(false);   // the traffic system pools it after 10 s
                 fx.Tick(0.1f);
                 Assert.AreEqual(0, fx.Smoking, "the smoke stops when the car is cleared");

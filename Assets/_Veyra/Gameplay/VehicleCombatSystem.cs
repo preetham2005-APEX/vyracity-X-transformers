@@ -160,7 +160,8 @@ namespace VeyraCity.Gameplay
                 for (int i = 0; i < cars.Count; i++)
                 {
                     var c = cars[i];
-                    if (c != null && c.enabled && c.gameObject.activeInHierarchy && c.TryGetComponent<Rigidbody>(out var rb))
+                    // CB 5.2: never a wreck (the playtest saw the turret juggle one over the houses: 80 hits for 6 wrecks)
+                    if (c != null && c.enabled && !c.Wrecked && c.gameObject.activeInHierarchy && c.TryGetComponent<Rigidbody>(out var rb))
                         Score(rb, from, fwd, ref best);
                 }
             }
