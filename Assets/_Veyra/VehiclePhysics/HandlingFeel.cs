@@ -59,6 +59,8 @@ namespace VeyraCity.VehiclePhysics
 
         [Header("Recovery")]
         [Tooltip("Seconds upside down (or on its side) and nearly stopped before the car is set back on its wheels; 0 = never")] public float FlipRecoverSeconds = 1.6f;
+        [Tooltip("P4: the upright assist rolls the car back at up to this angular speed (rad/s) and acceleration (rad/s²), lifting it by this much (m/s²), for at most this many seconds before a placed reset is requested")]
+        public float UprightAssistRate = 3f, UprightAssistAccel = 60f, UprightAssistLift = 5f, UprightAssistSeconds = 3.5f;
 
         [Header("Walls")]
         [Tooltip("Hits shallower than this keep their speed along the wall, degrees (0 = off)")] public float WallGlanceMaxDeg = 38f;

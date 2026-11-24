@@ -190,18 +190,7 @@ namespace VeyraCity.AI
                 int dir = UnityEngine.Random.value < 0.5f ? 1 : -1;
                 int lanes = Mathf.Max(1, road.Data.lanes);
                 int lane = UnityEngine.Random.Range(0, lanes);
-                float offset;
-                if (road.Divided)
-                {
-                    float cw = road.Data.width * 0.5f - 1.2f;
-                    float lw = cw / lanes;
-                    offset = 1.2f + (lane + 0.5f) * lw;
-                }
-                else
-                {
-                    float lw = Mathf.Min(3.4f, road.Data.width / (2f * lanes));
-                    offset = (lane + 0.5f) * lw;
-                }
+                float offset = road.LaneOffset(lane);
                 var car = pool.Count > 0 ? pool.Pop() : CreateCar();
                 car.gameObject.SetActive(true);
                 float speed = road.Data.speedKmh / 3.6f * UnityEngine.Random.Range(0.85f, 1.05f);

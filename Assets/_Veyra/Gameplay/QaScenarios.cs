@@ -164,7 +164,7 @@ namespace VeyraCity.Gameplay
                 gf.PlayerDriver.Bind(car, new ScriptedDriver { Intent = new DriverIntent { Throttle = 1f } }, gf.Database.Casual);
                 var stuck = car.GetComponent<StuckRecovery>();
                 var grid = race.GridPose(Mathf.Clamp(def.Opponents, 0, 7));
-                int nudges0 = stuck != null ? stuck.Nudges : 0, resp0 = stuck != null ? stuck.Respawns : 0;
+                int nudges0 = stuck != null ? stuck.Prompts : 0, resp0 = stuck != null ? stuck.Respawns : 0;
                 int air0 = VehicleEventLog.Count("airborne_start", car.name), bump0 = VehicleEventLog.Count("bump_stop", car.name), tp0 = VehicleEventLog.Count("teleport", car.name);
                 float t0 = Time.time, drift = 0f, maxVy = 0f;
                 while (race.State != RaceSession.Phase.Racing && Time.time - t0 < 15f)
@@ -195,7 +195,7 @@ namespace VeyraCity.Gameplay
                     }
                 }
                 rivalCount += rivals.Count; rivalsInterp += interp; rivalFrames += moving; rivalStalled += stalled;
-                int nudges = (stuck != null ? stuck.Nudges : 0) - nudges0, resp = (stuck != null ? stuck.Respawns : 0) - resp0;
+                int nudges = (stuck != null ? stuck.Prompts : 0) - nudges0, resp = (stuck != null ? stuck.Respawns : 0) - resp0;   // "nudges": stuck prompts since P4 (the nudge is gone)
                 int air = VehicleEventLog.Count("airborne_start", car.name) - air0, bump = VehicleEventLog.Count("bump_stop", car.name) - bump0, tp = VehicleEventLog.Count("teleport", car.name) - tp0;
                 Say($"race start {i + 1}/{n} {def.Id} ({def.RouteId}): moved {F(drift)} m before GO, max |vy| {F(maxVy)} m/s, nudges {nudges}, respawns {resp}, airborne {air}, bump stops {bump}, teleports {tp}, reached GO {racing}; rivals {rivals.Count} ({interp} interpolated), {stalled}/{moving} moving-rival frames did not move on screen");
                 csv.AppendLine($"{i + 1},{def.Id},{F(drift)},{F(maxVy)},{nudges},{resp},{air},{bump},{tp},{racing},{rivals.Count},{interp},{moving},{stalled}");
@@ -206,7 +206,7 @@ namespace VeyraCity.Gameplay
             }
             File.WriteAllText(Path.Combine(dir, "race_start.csv"), csv.ToString());
             Check("race start: no movement before GO", badDrift == 0, $"{badDrift}/{n} starts moved more than {GridDriftLimitM} m, worst {F(worstDrift)} m");
-            Check("race start: no stuck nudge", nudged == 0, $"{nudged}/{n} starts were nudged");
+            Check("race start: no stuck nudge or prompt", nudged == 0, $"{nudged}/{n} starts raised a stuck prompt");
             Check("race start: no airborne event", airborne == 0, $"{airborne}/{n} starts went airborne");
             Check("rivals: every rival interpolates", rivalsInterp == rivalCount, $"{rivalsInterp}/{rivalCount} rival bodies");
             float fps = 1f / Mathf.Max(1e-4f, Time.smoothDeltaTime), physHz = 1f / Time.fixedDeltaTime;

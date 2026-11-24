@@ -94,6 +94,9 @@ namespace VeyraCity.Gameplay
 
         void OnScraped(Vector3 point, Vector3 normal, float intensity) => AddTrauma(intensity * 0.05f);
 
+        /// <summary>The camera jumps to its framing behind the car instead of gliding there (after a placement or a teleport).</summary>
+        public void Cut() => snapped = false;
+
         public void Cycle()
         {
             CurrentMode = (Mode)(((int)CurrentMode + 1) % 3);

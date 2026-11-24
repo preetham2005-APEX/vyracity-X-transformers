@@ -259,7 +259,7 @@ namespace VeyraCity.Racing
             var right = new Vector3(tan.z, 0f, -tan.x).normalized;
             float lane = Mathf.Min(2.3f, HalfWidthAt(s) * 0.45f);
             pos += right * (slot % 2 == 0 ? -lane : lane);
-            pos.y = WorldData.GroundHeight(pos, pos.y) + 0.4f;
+            pos.y = WorldData.GroundHeight(pos + Vector3.up * 3f, pos.y);   // a ground point: VehiclePlacement adds the car's rest height (P4)
             return new Pose(pos, Quaternion.LookRotation(new Vector3(tan.x, 0f, tan.z)));
         }
 
@@ -397,8 +397,7 @@ namespace VeyraCity.Racing
             float s = p.LastCheckpointS;
             var pos = Path.PositionAt(s);
             var tan = Path.TangentAt(s);
-            pos.y = WorldData.GroundHeight(pos + Vector3.up * 2f, pos.y) + 0.5f;
-            p.Vehicle.ResetTo(pos, Quaternion.LookRotation(new Vector3(tan.x, 0f, tan.z)));
+            VehiclePlacement.Place(p.Vehicle, pos, Quaternion.LookRotation(new Vector3(tan.x, 0f, tan.z)));
             p.Hint = Path.SegmentAt(s);
             p.S = s;
             p.Respawns++;

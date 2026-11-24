@@ -75,7 +75,8 @@ namespace VeyraCity.VehiclePhysics
         // Handling-feel layer state
         bool drifting;
         int driftDir;
-        float driftBlend, driftExitTimer, driftSpeed, airTime, flipTimer;
+        float driftBlend, driftExitTimer, driftSpeed, airTime, flipTimer, uprightTime;
+        bool uprightAssisted, uprightFallbackAsked;
         Vector3 tyreForceSum;
         // P0 vehicle event log (VehicleEventLog): rising-edge latches per wheel and the current lift episode
         readonly bool[] logBump = new bool[WheelCount], logClamp = new bool[WheelCount], logOnBody = new bool[WheelCount];
@@ -118,6 +119,10 @@ namespace VeyraCity.VehiclePhysics
         public event Action<Vector3, Vector3, float> Scraped;
         /// <summary>Raised when a flipped car was set back on its wheels.</summary>
         public event Action<VehicleController> Recovered;
+        /// <summary>Raised when the upright assist could not roll a flipped car back in time: the listener places it (P4: no hard-coded +1.2 m teleport); with no listener the car is reset in place.</summary>
+        public event Action<VehicleController> FlipResetRequested;
+        /// <summary>Height of the car origin above the road when it stands on its wheels (tyre radius minus the hub height in the model), so a placement needs no guessed drop height.</summary>
+        public float RestHeight { get; private set; }
         public bool ManualStepping { get => manualStepping; set => manualStepping = value; }
         public int TyreSubsteps { get => tyreSubsteps; set => tyreSubsteps = Mathf.Clamp(value, 1, 16); }
         public WheelState GetWheel(int i) => wheels[i];
@@ -278,6 +283,10 @@ namespace VeyraCity.VehiclePhysics
                 if (caliperVisuals[i] != null)
                     caliperBaseRot[i] = Quaternion.Inverse(transform.rotation) * caliperVisuals[i].rotation;
             }
+
+            float rest = 0f;
+            for (int i = 0; i < WheelCount; i++) rest += Axle(i).Tyre.Radius - hubs[i].y;
+            RestHeight = Mathf.Max(0f, rest / WheelCount);
 
             float zFront = (hubs[FL].z + hubs[FR].z) * 0.5f;
             float zRear = (hubs[RL].z + hubs[RR].z) * 0.5f;
@@ -840,21 +849,47 @@ namespace VeyraCity.VehiclePhysics
                 rb.AddTorque(acc, ForceMode.Acceleration);
             }
 
-            // ---- flipped and stopped: set back on the wheels ----
-            if (f.FlipRecoverSeconds > 0f && Vector3.Dot(up, Vector3.up) < 0.3f && speed < 3f)
+            // ---- flipped and stopped: roll back onto the wheels (P4: an upright assist, not a teleport) ----
+            float upDot = Vector3.Dot(up, Vector3.up);
+            if (f.FlipRecoverSeconds > 0f && upDot < 0.3f && speed < 3f)
             {
                 flipTimer += dt;
                 if (flipTimer >= f.FlipRecoverSeconds)
                 {
-                    flipTimer = 0f;
-                    Vector3 heading = Vector3.ProjectOnPlane(fwd, Vector3.up);
-                    if (heading.sqrMagnitude < 1e-4f) heading = Vector3.ProjectOnPlane(-up, Vector3.up);
-                    if (heading.sqrMagnitude < 1e-4f) heading = Vector3.forward;
-                    ResetTo(rb.position + Vector3.up * 1.2f, Quaternion.LookRotation(heading.normalized, Vector3.up));
-                    Recovered?.Invoke(this);
+                    uprightTime += dt;
+                    if (uprightTime <= f.UprightAssistSeconds)
+                    {
+                        // turn about the axis that brings the roof's normal back to up, at a bounded angular speed and acceleration, with a
+                        // small lift so the roof edge clears the road; the physics still does the rolling (contacts, inertia)
+                        Vector3 axis = Vector3.Cross(up, Vector3.up);
+                        if (axis.sqrMagnitude < 1e-4f) axis = fwd;   // exactly upside down: roll about the car's own length
+                        float angle = Mathf.Acos(Mathf.Clamp(upDot, -1f, 1f));
+                        Vector3 wanted = axis.normalized * Mathf.Min(f.UprightAssistRate, angle * 2f);
+                        rb.angularVelocity = Vector3.MoveTowards(rb.angularVelocity, wanted, f.UprightAssistAccel * dt);
+                        rb.AddForce(Vector3.up * (f.UprightAssistLift * mass), ForceMode.Force);
+                        uprightAssisted = true;
+                    }
+                    else if (!uprightFallbackAsked)
+                    {
+                        // the assist did not get the car up in time (jammed on a wall, wedged): ask for a placed reset
+                        uprightFallbackAsked = true;
+                        if (FlipResetRequested != null) FlipResetRequested.Invoke(this);
+                        else
+                        {
+                            Vector3 heading = Vector3.ProjectOnPlane(fwd, Vector3.up);
+                            if (heading.sqrMagnitude < 1e-4f) heading = Vector3.forward;
+                            ResetTo(rb.position + Vector3.up * 1.2f, Quaternion.LookRotation(heading.normalized, Vector3.up));   // nobody placed it: in place
+                            Recovered?.Invoke(this);
+                        }
+                    }
                 }
             }
-            else flipTimer = 0f;
+            else
+            {
+                flipTimer = 0f; uprightFallbackAsked = false;
+                if (uprightAssisted && upDot > 0.8f) { uprightAssisted = false; uprightTime = 0f; Recovered?.Invoke(this); }   // the assist got it back on its wheels
+                else if (!uprightAssisted) uprightTime = 0f;
+            }
         }
 
         /// <summary>Total drive torque (at the wheels) the driven tyres can transmit at their peak, through the differentials.</summary>
@@ -1022,7 +1057,8 @@ namespace VeyraCity.VehiclePhysics
             tcsCut = 0f;
             lateralG = longitudinalG = 0f;
             drifting = false;
-            driftBlend = driftExitTimer = airTime = flipTimer = 0f;
+            driftBlend = driftExitTimer = airTime = flipTimer = uprightTime = 0f;
+            uprightAssisted = uprightFallbackAsked = false;
             for (int i = 0; i < WheelCount; i++)
             {
                 wheels[i].AngularVelocity = 0f;

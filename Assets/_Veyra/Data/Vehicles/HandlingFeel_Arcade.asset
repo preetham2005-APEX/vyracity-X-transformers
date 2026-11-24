@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: HandlingFeel_Arcade
   m_EditorClassIdentifier: VeyraCity.VehiclePhysics::VeyraCity.VehiclePhysics.HandlingFeel
   StyleName: Arcade
-  TuningVersion: 2
+  TuningVersion: 3
   SlideDamping: 2.2
   SlideDampingMaxG: 0.55
   YawTracking: 5

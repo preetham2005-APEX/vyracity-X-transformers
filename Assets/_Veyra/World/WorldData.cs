@@ -157,6 +157,17 @@ namespace VeyraCity.World
         public PolylinePath Path;
         public float HalfWidth => Data.width * 0.5f;
         public bool Divided => Data.cls == "MW" || Data.cls == "EX";
+        /// <summary>
+        /// Lateral offset (m, to the right of travel) of the centre of lane <paramref name="lane"/> for one direction of travel; lane 0 is the
+        /// one next to the centre line (or median). The one place the lane layout lives: traffic, respawns and race grids use it, so a
+        /// wider road (RD2/RD3) changes it here.
+        /// </summary>
+        public float LaneOffset(int lane)
+        {
+            int lanes = Mathf.Max(1, Data.lanes);
+            if (Divided) return 1.2f + (lane + 0.5f) * ((Data.width * 0.5f - 1.2f) / lanes);
+            return (lane + 0.5f) * Mathf.Min(3.4f, Data.width / (2f * lanes));
+        }
         public StructureKind StructureAt(int index) => Data.structure != null && index < Data.structure.Length ? (StructureKind)Data.structure[index] : StructureKind.None;
     }
 

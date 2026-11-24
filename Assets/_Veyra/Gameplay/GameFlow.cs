@@ -168,7 +168,7 @@ namespace VeyraCity.Gameplay
             if (input == null) input = gameObject.AddComponent<PlayerDriverInput>();
             input.PausePressed += OnPausePressed;
             input.CameraCyclePressed += () => { if (chaseCamera != null && chaseCamera.enabled) chaseCamera.Cycle(); };
-            input.ResetPressed += OnResetPressed;
+            // P4: the reset key is a short hold (Update), not a press, so a brush of R does not teleport the car
             input.NextVehiclePressed += OnNextVehiclePressed;   // CB 3.1: F5 test drive in free roam (Development builds)
             hud = gameObject.AddComponent<HudController>();
             worldMap = gameObject.AddComponent<WorldMap>();   // full-screen map on M / gamepad View
@@ -1005,6 +1005,10 @@ namespace VeyraCity.Gameplay
         }
         float shotEvery = 6f;
         bool tour, noTraffic;
+        StuckRecovery playerStuck;
+        const float ResetHoldSeconds = 0.6f;
+        float resetHold, stuckToastNext;
+        bool resetHoldDone;
         internal ScriptedCombat combatTrigger;   // QA: the -veyraCombatTest playtest's trigger (or a QaScenarios one), else null (the player's input)
 
         /// <summary>P0 QA: a catalog car with the full runtime build (paint, lean, shadow, damage, lamps) but no driver, at <paramref name="pose"/>.</summary>
@@ -1272,10 +1276,12 @@ namespace VeyraCity.Gameplay
             if (worldMap != null) worldMap.Track(player.transform);   // the GPS follows the new car
             if (roadWear != null) roadWear.Player = player.transform;
             if (speedTraps != null) { speedTraps.Player = player; speedTraps.Hud = hud; }
-            // realism §1.1 (D2): a stuck player car always recovers (nudge, then respawn on the nearest at-grade road lane)
-            var stuck = player.gameObject.AddComponent<StuckRecovery>();
-            stuck.Bind(player);
-            stuck.Recovered += (sr, what) => { if (hud != null) hud.ShowToast(what == "respawn" ? "RECOVERED TO THE ROAD" : "UNSTUCK", UIKit.Amber, 1.6f); };
+            // P4: a stuck player car gets a "hold R" prompt, then a placed reset; never a nudge, never counted on the race grid or in the countdown
+            playerStuck = player.gameObject.AddComponent<StuckRecovery>();
+            playerStuck.Bind(player);
+            playerStuck.Suspended = () => race != null && (race.State == RaceSession.Phase.Grid || race.State == RaceSession.Phase.Countdown);
+            playerStuck.Recovered += (sr, why) => { if (chaseCamera != null) chaseCamera.Cut(); if (hud != null) hud.ShowToast("RECOVERED TO THE ROAD", UIKit.Amber, 1.6f); };
+            player.FlipResetRequested += _ => { if (playerStuck != null) playerStuck.PlaceOnRoad("flipped"); };   // the upright assist failed
             if (activities != null) { activities.Player = player; activities.Hud = hud; activities.Save = () => save; activities.Persist = () => { if (string.IsNullOrEmpty(iterShotDir)) SaveSystem.Save(save); }; }   // captures never write the profile
             traffic.PlayerCar = player;
             var parked = GetComponentInChildren<ParkedCars>();
@@ -1378,6 +1384,7 @@ namespace VeyraCity.Gameplay
                 Destroy(playerRoot);
             }
             playerRoot = null;
+            playerStuck = null;
             player = null;
             playerDriver = null;
             playerNitro = null;
@@ -1412,7 +1419,7 @@ namespace VeyraCity.Gameplay
             if (WorldData.NearestRoad(p, 200f, out var hit))
             {
                 var pos = hit.Point;
-                pos.y = WorldData.GroundHeight(pos, pos.y) + 0.4f;
+                pos.y = WorldData.GroundHeight(pos, pos.y);   // a ground point: VehiclePlacement adds the car's rest height
                 return new Pose(pos, Quaternion.LookRotation(new Vector3(hit.Tangent.x, 0f, hit.Tangent.z)));
             }
             return new Pose(p + Vector3.up, Quaternion.identity);
@@ -1461,7 +1468,7 @@ namespace VeyraCity.Gameplay
             hud.SetRace(null);
             hud.Visible = true;
             if (chaseCamera != null) chaseCamera.enabled = true;
-            if (player == null || !keepPosition) SpawnPlayer(HomePose());
+            if (player == null || !keepPosition) { var home = HomePose(); SpawnPlayer(home); VehiclePlacement.Place(player, home.position, home.rotation); }
             playerNitro.PassiveRegen = 0f;
             playerDrift.RouteProgress = null;
             traffic.Active = save.Settings.TrafficDensity > 0;
@@ -1529,6 +1536,17 @@ namespace VeyraCity.Gameplay
             if (noTraffic && traffic != null && traffic.Active) traffic.Active = false;   // -veyraNoTraffic (route validation)
             UpdateWorldMapInput();
             float dt = Time.unscaledDeltaTime;
+            // P4: R held for ResetHoldSeconds resets the car; while it is stuck the HUD says so
+            if (input != null)
+            {
+                if (input.ResetHeld) { resetHold += dt; if (resetHold >= ResetHoldSeconds && !resetHoldDone) { resetHoldDone = true; OnResetPressed(); } }
+                else { resetHold = 0f; resetHoldDone = false; }
+            }
+            if (playerStuck != null && playerStuck.PromptActive && hud != null && Time.unscaledTime >= stuckToastNext)
+            {
+                hud.ShowToast("STUCK?  HOLD R TO RESET", UIKit.Amber, 2.2f);
+                stuckToastNext = Time.unscaledTime + 2.5f;
+            }
             SkidMarks.Flush();
             save.PlaySeconds += Time.deltaTime;
             switch (Current)
@@ -1666,10 +1684,11 @@ namespace VeyraCity.Gameplay
             var fwd = Vector3.ProjectOnPlane(t.forward, Vector3.up);
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;   // nose straight down or up
             var pos = t.position;
-            pos.y = WorldData.GroundHeight(pos + Vector3.up * 3f, pos.y) + 0.5f;
+            pos.y = WorldData.GroundHeight(pos + Vector3.up * 3f, pos.y);
             string own = save.CurrentCar;
             save.CurrentCar = next;   // SpawnPlayer builds the car named here
             SpawnPlayer(new Pose(pos, Quaternion.LookRotation(fwd)));
+            VehiclePlacement.Place(player, pos, Quaternion.LookRotation(fwd));   // P4: at the new car's rest height
             save.CurrentCar = own;
             testDriveCar = next;
             hud.ShowToast(db.Car(next).Name + "  (F5: next car)", UIKit.Good);
@@ -1703,16 +1722,8 @@ namespace VeyraCity.Gameplay
 
         void ResetToRoad()
         {
-            if (player == null) return;
-            var p = player.transform.position;
-            if (WorldData.NearestRoad(p, 400f, out var hit))
-            {
-                var pos = hit.Point;
-                pos.y = WorldData.GroundHeight(pos + Vector3.up * 3f, pos.y) + 0.5f;
-                var fwd = new Vector3(hit.Tangent.x, 0f, hit.Tangent.z);
-                if (Vector3.Dot(fwd, player.transform.forward) < 0f) fwd = -fwd;
-                player.ResetTo(pos, Quaternion.LookRotation(fwd));
-            }
+            if (player == null || playerStuck == null) return;
+            playerStuck.PlaceOnRoad("reset key");   // the lane of the nearest at-grade road, at rest height, ghosted against nearby cars (P4)
         }
 
         // ------------------------------------------------------------------ career / quick race menus
@@ -1826,12 +1837,9 @@ namespace VeyraCity.Gameplay
             }
             race.Setup(def, route.Path);
             int n = Mathf.Clamp(def.Opponents, 0, 7);
-            if (player == null) SpawnPlayer(race.GridPose(n));
-            else
-            {
-                var gp = race.GridPose(n);
-                player.ResetTo(gp.position, gp.rotation);
-            }
+            var gridPose = race.GridPose(n);
+            if (player == null) SpawnPlayer(gridPose);
+            VehiclePlacement.Place(player, gridPose.position, gridPose.rotation);   // P4: at the suspension's rest height, at rest, from the same helper as every respawn
             if (chaseCamera != null) { chaseCamera.enabled = true; chaseCamera.SetTarget(player); }
             hud.Visible = true;
             playerNitro.ResetState(NitroSystem.RaceStartAmount);
@@ -1856,6 +1864,7 @@ namespace VeyraCity.Gameplay
                 aiDef.Engine.TorqueCurve = curve;
                 var pose = race.GridPose(i);
                 var car = SpawnCar(entry, aiDef, Color.HSVToRGB(UnityEngine.Random.value, 0.75f, 0.85f), pose, true);   // P3: rivals are drawn, so they interpolate and sweep like the player (was false: judder at 144 Hz, tunnelling risk)
+                VehiclePlacement.Place(car, pose.position, pose.rotation);
                 if (car.TryGetComponent<CarLampFX>(out var aiLamps)) aiLamps.AddRealLights();
                 car.name = RivalNames[i % RivalNames.Length];
                 var drv = car.gameObject.AddComponent<VehicleDriver>();

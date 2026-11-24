@@ -3,6 +3,7 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 using VeyraCity.Assists;
+using VeyraCity.Core;
 using VeyraCity.Gameplay;
 using VeyraCity.VehiclePhysics;
 
@@ -145,12 +146,23 @@ namespace VeyraCity.Tests
             h.Script.Policy = null;
             h.Script.Intent = default;
             bool recovered = false;
+            VehicleEventLog.Reset(); VehicleEventLog.Enabled = true;
             v.Recovered += _ => recovered = true;
-            h.Step(h.StepsFor(4f));
+            v.ResetTo(new Vector3(0f, 1.2f, 0f), Quaternion.Euler(0f, 30f, 180f));   // counted as the one teleport; the recovery adds none
+            float maxJump = 0f;
+            for (int i = 0; i < h.StepsFor(8f); i++)
+            {
+                var before = v.Body.position;
+                h.Step();
+                maxJump = Mathf.Max(maxJump, Vector3.Distance(before, v.Body.position));
+            }
+            VehicleEventLog.Enabled = false;
             float upDot = Vector3.Dot(v.transform.up, Vector3.up);
-            Debug.Log($"[Feel] flip: recovered {recovered}, up·Y {upDot:0.000}, grounded {v.State.GroundedWheels}");
-            Assert.IsTrue(recovered);
+            Debug.Log($"[Feel] flip: recovered {recovered}, up·Y {upDot:0.000}, grounded {v.State.GroundedWheels}, largest single-step move {maxJump:0.00} m, teleports {VehicleEventLog.Count("teleport")}");
+            Assert.IsTrue(recovered, "the upright assist rolled the car back");
             Assert.Greater(upDot, 0.95f);
+            Assert.AreEqual(1, VehicleEventLog.Count("teleport"), "P4: the flip recovery is an assist, not a teleport (the one teleport is the test's own ResetTo)");
+            Assert.Less(maxJump, 0.5f, "no jump: the car rolls over under its own physics");
         }
     }
 }

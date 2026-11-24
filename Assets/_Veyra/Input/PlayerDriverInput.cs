@@ -28,6 +28,8 @@ namespace VeyraCity.Input
         public InputActionAsset Actions => asset;
         public DeviceKind LastDevice { get; private set; } = DeviceKind.Keyboard;
         public bool LookBackHeld { get; private set; }
+        /// <summary>The reset key (R / gamepad) is down: GameFlow resets after a short hold, so a brush of the key does not teleport the car (P4).</summary>
+        public bool ResetHeld => reset != null && reset.IsPressed();
         /// <summary>The weapon trigger is held this frame (keyboard F, left mouse button, gamepad West).</summary>
         public bool FireHeld { get; private set; }
         public float Steer => filter.Steer;
