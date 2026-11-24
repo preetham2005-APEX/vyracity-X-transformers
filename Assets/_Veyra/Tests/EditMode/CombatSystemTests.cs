@@ -121,6 +121,29 @@ namespace VeyraCity.Tests
         }
 
         [Test]
+        public void EveryCombatParticle_DrawsASoftTexture_NotASquare()
+        {
+            CombatTestRig.ActivateLibrary();
+            var profile = ScriptableObject.CreateInstance<CombatFormProfile>();
+            var fx = CombatFxPool.Create(profile, null);
+            try
+            {
+                var renderers = fx.GetComponentsInChildren<ParticleSystemRenderer>(true);
+                Assert.GreaterOrEqual(renderers.Length, 3, "glow, sparks and smoke");
+                foreach (var r in renderers)
+                {
+                    Assert.IsNotNull(r.sharedMaterial, r.name + " has a material");
+                    Assert.IsNotNull(r.sharedMaterial.GetTexture("_BaseMap"), r.name + ": without a texture URP draws the particle as a square");
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(fx.gameObject);
+                Object.DestroyImmediate(profile);
+            }
+        }
+
+        [Test]
         public void Deploying_PlaysTheFlourishOnce_AtTheRoof()
         {
             using (var r = new CombatTestRig())

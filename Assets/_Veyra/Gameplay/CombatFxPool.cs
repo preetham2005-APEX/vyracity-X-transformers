@@ -23,7 +23,7 @@ namespace VeyraCity.Gameplay
         const float SmokePerSecond = 14f;
         const float FlashSeconds = 0.06f, FlashIntensity = 6f, DeployFlashSeconds = 0.3f;
         const int DeployRingSparks = 28;
-        static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
+        static readonly int BaseColor = Shader.PropertyToID("_BaseColor"), BaseMap = Shader.PropertyToID("_BaseMap");
 
         struct Bolt
         {
@@ -48,6 +48,7 @@ namespace VeyraCity.Gameplay
         readonly float[] smokeDebt = new float[SmokeSlots];
         int smokeNext;
         Material smokeMat;
+        Texture2D softDot;
         Light flashLight;
         float flashAge = 99f, flashLength = FlashSeconds, flashPeak = FlashIntensity;
         AudioSource shotSource;
@@ -112,14 +113,17 @@ namespace VeyraCity.Gameplay
                 scorch[i].gameObject.SetActive(false);
             }
 
+            // CB 5.1: the library's particle templates have no texture and URP draws such particles as hard squares (the
+            // CB 4 playtest's deploy flash filled the screen with one); every particle here takes one soft round dot
+            softDot = SoftDot(32);
             glowMat = RuntimeMaterials.NewParticle("CombatGlow", true);
-            if (glowMat != null) glowMat.SetColor(BaseColor, p.FlashColour);
+            if (glowMat != null) { glowMat.SetColor(BaseColor, p.FlashColour); glowMat.SetTexture(BaseMap, softDot); }
             sparkMat = RuntimeMaterials.NewParticle("CombatSparks", true);
-            if (sparkMat != null) sparkMat.SetColor(BaseColor, new Color(4f, 2.2f, 0.8f, 1f));
+            if (sparkMat != null) { sparkMat.SetColor(BaseColor, new Color(4f, 2.2f, 0.8f, 1f)); sparkMat.SetTexture(BaseMap, softDot); }
             glow = Particles("Glow", glowMat, 0f, false, 64);
             sparks = Particles("Sparks", sparkMat, 1.2f, true, 400);
             smokeMat = RuntimeMaterials.NewParticleSoft("CombatSmoke");
-            if (smokeMat != null) smokeMat.SetColor(BaseColor, new Color(0.16f, 0.15f, 0.14f, 0.6f));
+            if (smokeMat != null) { smokeMat.SetColor(BaseColor, new Color(0.16f, 0.15f, 0.14f, 0.6f)); smokeMat.SetTexture(BaseMap, softDot); }
             smoke = Particles("Smoke", smokeMat, -0.03f, false, 360);
 
             var lgo = new GameObject("MuzzleLight");
@@ -140,6 +144,21 @@ namespace VeyraCity.Gameplay
             shotSource = Source("Shot", 0.35f);
             impactSources = new AudioSource[ImpactSources];
             for (int i = 0; i < ImpactSources; i++) impactSources[i] = Source("Impact", 1f);
+        }
+
+        /// <summary>A soft round dot (white, alpha falling to 0 at the edge), as the nitro ring and the spray mist do.</summary>
+        static Texture2D SoftDot(int s)
+        {
+            var tex = new Texture2D(s, s, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "CombatSoftDot" };
+            for (int y = 0; y < s; y++)
+                for (int x = 0; x < s; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(s * 0.5f, s * 0.5f)) / (s * 0.5f);
+                    float a = Mathf.Clamp01(1f - d);
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a * a));
+                }
+            tex.Apply();
+            return tex;
         }
 
         Transform MeshObject(string name, Mesh mesh, Material mat, MaterialPropertyBlock block)
@@ -390,7 +409,7 @@ namespace VeyraCity.Gameplay
                 TransformFlashes++;
                 var ep = new ParticleSystem.EmitParams
                 {
-                    position = position, velocity = Vector3.zero, startSize = 2.4f, startLifetime = DeployFlashSeconds,
+                    position = position, velocity = Vector3.zero, startSize = 1f, startLifetime = DeployFlashSeconds,   // ~4 m from the chase camera
                     startColor = new Color32(255, 255, 255, 255), applyShapeToPosition = false,
                 };
                 glow.Emit(ep, 1);
@@ -485,6 +504,7 @@ namespace VeyraCity.Gameplay
             Kill(glowMat);
             Kill(sparkMat);
             Kill(smokeMat);
+            Kill(softDot);
             Kill(zap);
             Kill(crack);
             Kill(servoUp);
