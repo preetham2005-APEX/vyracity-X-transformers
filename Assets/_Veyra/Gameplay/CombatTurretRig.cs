@@ -21,6 +21,8 @@ namespace VeyraCity.Gameplay
         public Transform Pitch => pitch;
         /// <summary>Where shots leave the barrels (forward = firing direction).</summary>
         public Transform Muzzle => muzzle;
+        /// <summary>The roof point the turret stands on when deployed (CB 4.3: where the deploy flash plays).</summary>
+        public Vector3 MountWorld => transform.parent != null ? transform.parent.TransformPoint(mountLocal) : transform.position;
 
         public static CombatTurretRig Build(Transform vehicle, Vector3 mountLocal, float scale, float rise, float foldedPitchDeg)
         {

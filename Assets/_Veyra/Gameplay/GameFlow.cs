@@ -1156,6 +1156,8 @@ namespace VeyraCity.Gameplay
             playerForm.Bind(player, db.CombatForm);
             playerCombat = player.gameObject.AddComponent<VehicleCombatSystem>();
             playerCombat.Bind(player, playerForm, input, db.CombatForm, traffic, null, GetComponentInChildren<Pedestrians>());
+            playerForm.FormChanged += OnPlayerFormChanged;   // CB 4.3: the camera feels the transformation and every shot
+            playerCombat.Fired += OnPlayerFired;
             if (player.TryGetComponent<CarLampFX>(out var playerLamps)) playerLamps.AddRealLights();   // headlight pool on the road, tail/brake spill behind
             hud.Bind(player, playerNitro, playerDrift);
             hud.BrakeHeat = detailFx.Heat01;   // per-wheel brake temperature on the cluster
@@ -1565,6 +1567,20 @@ namespace VeyraCity.Gameplay
             save.CurrentCar = own;
             testDriveCar = next;
             hud.ShowToast(db.Car(next).Name + "  (F5: next car)", UIKit.Good);
+        }
+
+        /// <summary>CB 4.3: a camera kick (the chase camera's own shake) when the turret deploys or stows.</summary>
+        void OnPlayerFormChanged(VehicleTransformation form, VehicleTransformation.Form state)
+        {
+            if (chaseCamera == null) return;
+            if (state == VehicleTransformation.Form.Deploying) chaseCamera.AddTrauma(0.35f);
+            else if (state == VehicleTransformation.Form.Retracting) chaseCamera.AddTrauma(0.2f);
+        }
+
+        /// <summary>CB 4.3: a small kick per shot; trauma decays, so sustained fire stays a light rumble.</summary>
+        void OnPlayerFired(VehicleCombatSystem combat)
+        {
+            if (chaseCamera != null) chaseCamera.AddTrauma(0.04f);
         }
 
         /// <summary>The drivable catalog car after <paramref name="current"/>, wrapping round; AI-only and model-less entries are skipped.</summary>

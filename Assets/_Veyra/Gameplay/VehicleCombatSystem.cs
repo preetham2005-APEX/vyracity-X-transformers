@@ -263,7 +263,7 @@ namespace VeyraCity.Gameplay
         void OnFormChanged(VehicleTransformation t, VehicleTransformation.Form f)
         {
             if (fx != null && (f == VehicleTransformation.Form.Deploying || f == VehicleTransformation.Form.Retracting))
-                fx.PlayTransform(t.transform.position, f == VehicleTransformation.Form.Deploying);
+                fx.PlayTransform(t.Turret != null ? t.Turret.MountWorld : t.transform.position, f == VehicleTransformation.Form.Deploying);
         }
 
         /// <summary>CB 4.2: the session summary logged when the weapon goes: playtest evidence in Player.log.</summary>

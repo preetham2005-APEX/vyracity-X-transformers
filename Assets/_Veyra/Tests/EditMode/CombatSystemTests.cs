@@ -10,7 +10,8 @@ namespace VeyraCity.Tests
     /// <summary>
     /// CB 2.3: the laser weapon (<see cref="VehicleCombatSystem"/>) on the stock Kite in the script-simulated harness,
     /// driven by a fake trigger: fire rate and the energy cell, aim angles, no shots outside the assault form, a shot
-    /// pushes a loose body and scorches a wall, and sustained fire allocates nothing.
+    /// pushes a loose body and scorches a wall, and sustained fire allocates nothing. CB 4.3: deploying plays the flourish
+    /// once at the roof.
     /// </summary>
     public class CombatSystemTests
     {
@@ -116,6 +117,21 @@ namespace VeyraCity.Tests
                 int before = combat.ShotsFired;
                 Assert.That(() => { for (int i = 0; i < 60; i++) combat.Tick(0.01f); }, Is.Not.AllocatingGCMemory());
                 Assert.Greater(combat.ShotsFired, before + 3, "it kept firing while measured");
+            }
+        }
+
+        [Test]
+        public void Deploying_PlaysTheFlourishOnce_AtTheRoof()
+        {
+            using (var r = new CombatTestRig())
+            {
+                r.Deploy();
+                Assert.AreEqual(1, r.Combat.Fx.TransformFlashes, "a flash, a spark ring and a light pulse when the turret deploys");
+                Vector3 mount = r.Combat.Form.Turret.MountWorld;
+                Assert.Greater(mount.y, 1f, "on the roof");
+                r.Trigger.Toggle = true;
+                r.Run(r.Combat.Profile.RetractSeconds + 0.2f);
+                Assert.AreEqual(1, r.Combat.Fx.TransformFlashes, "stowing only plays the servo");
             }
         }
     }

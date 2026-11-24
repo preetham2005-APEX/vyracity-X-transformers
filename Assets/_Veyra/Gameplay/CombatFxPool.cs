@@ -21,7 +21,8 @@ namespace VeyraCity.Gameplay
     {
         const int BoltCount = 24, ImpactSources = 4, SparksPerImpact = 14, SmokeSlots = 6, WreckSparks = 40;
         const float SmokePerSecond = 14f;
-        const float FlashSeconds = 0.06f, FlashIntensity = 6f;
+        const float FlashSeconds = 0.06f, FlashIntensity = 6f, DeployFlashSeconds = 0.3f;
+        const int DeployRingSparks = 28;
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
 
         struct Bolt
@@ -48,10 +49,10 @@ namespace VeyraCity.Gameplay
         int smokeNext;
         Material smokeMat;
         Light flashLight;
-        float flashAge = 99f;
+        float flashAge = 99f, flashLength = FlashSeconds, flashPeak = FlashIntensity;
         AudioSource shotSource;
         AudioSource[] impactSources;
-        AudioClip zap, crack, servoUp, servoDown;
+        AudioClip zap, crack, servoUp, servoDown, powerUp;
         Mesh boltMesh, discMesh;
         Material glowMat, sparkMat;
 
@@ -63,6 +64,8 @@ namespace VeyraCity.Gameplay
         public int ImpactCount { get; private set; }
         /// <summary>Wrecked cars smoking now.</summary>
         public int Smoking { get; private set; }
+        /// <summary>Deploy flourishes played (CB 4.3).</summary>
+        public int TransformFlashes { get; private set; }
 
         public static CombatFxPool Create(CombatFormProfile profile, Action<LaserImpact> onArrived)
         {
@@ -133,6 +136,7 @@ namespace VeyraCity.Gameplay
             crack = Synth.Crack();
             servoUp = Synth.Servo(true);
             servoDown = Synth.Servo(false);
+            powerUp = Synth.PowerUp();
             shotSource = Source("Shot", 0.35f);
             impactSources = new AudioSource[ImpactSources];
             for (int i = 0; i < ImpactSources; i++) impactSources[i] = Source("Impact", 1f);
@@ -284,6 +288,8 @@ namespace VeyraCity.Gameplay
             glow.Emit(ep, 1);
             flashLight.transform.position = position + direction * 0.3f;
             flashAge = 0f;
+            flashLength = FlashSeconds;
+            flashPeak = FlashIntensity;
             flashLight.intensity = FlashIntensity;
             flashLight.enabled = true;
             if (Application.isPlaying)
@@ -375,13 +381,42 @@ namespace VeyraCity.Gameplay
             smokeNext = (smokeNext + 1) % SmokeSlots;
         }
 
-        /// <summary>Servo sound of the transformation at the car.</summary>
+        /// <summary>The transformation at the roof: the servo both ways; deploying also flashes, throws a ring of sparks,
+        /// pulses the light and hums up (CB 4.3).</summary>
         public void PlayTransform(Vector3 position, bool deploying)
         {
+            if (deploying)   // CB 4.3: a flash, a ring of sparks and a light pulse at the roof, and a power-up hum
+            {
+                TransformFlashes++;
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = position, velocity = Vector3.zero, startSize = 2.4f, startLifetime = DeployFlashSeconds,
+                    startColor = new Color32(255, 255, 255, 255), applyShapeToPosition = false,
+                };
+                glow.Emit(ep, 1);
+                var sp = new ParticleSystem.EmitParams { applyShapeToPosition = false, startColor = new Color32(255, 220, 160, 255) };
+                for (int i = 0; i < DeployRingSparks; i++)
+                {
+                    float a = i * (2f * Mathf.PI / DeployRingSparks);
+                    sp.position = position;
+                    sp.velocity = new Vector3(Mathf.Cos(a), 0.25f, Mathf.Sin(a)) * Random.Range(4f, 6f);
+                    sp.startLifetime = Random.Range(0.3f, 0.5f);
+                    sp.startSize = Random.Range(0.03f, 0.05f);
+                    sparks.Emit(sp, 1);
+                }
+                flashLight.transform.position = position + Vector3.up * 0.3f;
+                flashAge = 0f;
+                flashLength = DeployFlashSeconds;
+                flashPeak = FlashIntensity * 1.5f;
+                flashLight.intensity = flashPeak;
+                flashLight.enabled = true;
+            }
             if (!Application.isPlaying) return;
             shotSource.transform.position = position;
             shotSource.pitch = 1f;
-            shotSource.PlayOneShot(deploying ? servoUp : servoDown, 0.7f * profile.Volume * VehicleAudio.MasterVolume);
+            float volume = profile.Volume * VehicleAudio.MasterVolume;
+            shotSource.PlayOneShot(deploying ? servoUp : servoDown, 0.7f * volume);
+            if (deploying) shotSource.PlayOneShot(powerUp, 0.55f * volume);
         }
 
         /// <summary>Moves the bolts (landing the ones that arrive) and fades the muzzle light.</summary>
@@ -408,9 +443,9 @@ namespace VeyraCity.Gameplay
             if (flashLight.enabled)
             {
                 flashAge += dt;
-                float k = 1f - flashAge / FlashSeconds;
+                float k = 1f - flashAge / flashLength;
                 if (k <= 0f) { flashLight.enabled = false; flashLight.intensity = 0f; }
-                else flashLight.intensity = FlashIntensity * k;
+                else flashLight.intensity = flashPeak * k;
             }
             for (int i = 0; i < scorch.Length; i++)
             {
@@ -454,6 +489,7 @@ namespace VeyraCity.Gameplay
             Kill(crack);
             Kill(servoUp);
             Kill(servoDown);
+            Kill(powerUp);
         }
 
         static void Kill(UnityEngine.Object o)
@@ -527,6 +563,27 @@ namespace VeyraCity.Gameplay
                     d[i] = (saw * 0.35f + Mathf.Sin(phase * 0.5f) * 0.25f + click * 0.4f) * env * (0.8f + 0.2f * Mathf.Sin(t * 60f));
                 }
                 var c = AudioClip.Create(up ? "ServoDeploy" : "ServoRetract", n, 1, sr, false);
+                c.SetData(d, 0);
+                return c;
+            }
+
+            /// <summary>CB 4.3: a rising power-up hum for the deploy: two detuned sines sweeping up, a shimmer at the top.</summary>
+            public static AudioClip PowerUp()
+            {
+                const float len = 0.9f;
+                int sr = Rate, n = Mathf.RoundToInt(sr * len);
+                var d = new float[n];
+                float p1 = 0f, p2 = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)sr, u = t / len;
+                    float f = Mathf.Lerp(70f, 280f, u * u);
+                    p1 += 2f * Mathf.PI * f / sr;
+                    p2 += 2f * Mathf.PI * f * 1.503f / sr;
+                    float env = Mathf.Min(1f, t * 6f) * Mathf.Clamp01((len - t) * 5f);
+                    d[i] = (Mathf.Sin(p1) * 0.5f + Mathf.Sin(p2) * 0.25f + Mathf.Sin(p1 * 4f) * 0.08f * u) * env;
+                }
+                var c = AudioClip.Create("PowerUp", n, 1, sr, false);
                 c.SetData(d, 0);
                 return c;
             }
