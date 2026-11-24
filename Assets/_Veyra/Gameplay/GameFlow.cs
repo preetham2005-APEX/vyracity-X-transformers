@@ -156,6 +156,7 @@ namespace VeyraCity.Gameplay
             // up to 10 physics steps in the next frame (the 30-40 ms PhysicsFixedUpdate frames in the profile); 0.04 s = at most
             // 4 steps, the game slows briefly during a hitch instead of spiralling (-veyraTimeScale scales it as before)
             Time.maximumDeltaTime = MaxCatchUpSeconds * Mathf.Max(1f, Time.timeScale);
+            if (db != null && db.BodySettings != null) VehicleBodySettings.Active = db.BodySettings;   // P3: vehicle rigidbody setup from the versioned asset
             save = SaveSystem.Load() ?? NewSave();
             if (db != null) save.GrantStarters(db.Cars);   // CB 4.1: older saves get cars that became starters since (the regular save keeps them)
             if (FindAnyObjectByType<EventSystem>() == null)
@@ -1854,7 +1855,7 @@ namespace VeyraCity.Gameplay
                 for (int k = 0; k < curve.Length; k++) curve[k].y *= ratio;
                 aiDef.Engine.TorqueCurve = curve;
                 var pose = race.GridPose(i);
-                var car = SpawnCar(entry, aiDef, Color.HSVToRGB(UnityEngine.Random.value, 0.75f, 0.85f), pose, false);
+                var car = SpawnCar(entry, aiDef, Color.HSVToRGB(UnityEngine.Random.value, 0.75f, 0.85f), pose, true);   // P3: rivals are drawn, so they interpolate and sweep like the player (was false: judder at 144 Hz, tunnelling risk)
                 if (car.TryGetComponent<CarLampFX>(out var aiLamps)) aiLamps.AddRealLights();
                 car.name = RivalNames[i % RivalNames.Length];
                 var drv = car.gameObject.AddComponent<VehicleDriver>();

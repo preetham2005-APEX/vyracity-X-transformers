@@ -40,6 +40,8 @@ namespace VeyraCity.Gameplay
         public VeyraCity.Nitro.NitroTuning Nitro;
         [Tooltip("CB 2.3: the player car's assault form and laser weapon (null = CombatFormProfile code defaults)")]
         public CombatFormProfile CombatForm;
+        [Tooltip("P3: interpolation, continuous collision and contact solver values of every vehicle body (null = code defaults)")]
+        public VehicleBodySettings BodySettings;
 
         public CarEntry Car(string id)
         {

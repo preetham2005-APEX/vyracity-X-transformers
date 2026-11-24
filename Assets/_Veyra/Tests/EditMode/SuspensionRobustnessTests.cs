@@ -130,6 +130,59 @@ namespace VeyraCity.Tests
             Assert.Less(probe.MaxLoadOverWeight, 0.6f, "no wheel-load spike across a 3 cm seam, x car weight (before P2: 0.84 at 100 km/h)");
         }
 
+        /// <summary>A speed hump: a ramp up over 1.5 m and back down over 1.5 m, <paramref name="heightM"/> high.</summary>
+        static (Probe probe, string line) DriveOverHump(float kmh, float heightM)
+        {
+            using var h = Make();
+            var v = h.Vehicle;
+            VehicleEventLog.Reset(); VehicleEventLog.Enabled = true;
+            float z0 = 40f, half = 1.5f;
+            float alpha = Mathf.Atan2(heightM, half) * Mathf.Rad2Deg;
+            var parts = new GameObject[2];
+            try
+            {
+                for (int k = 0; k < 2; k++)
+                {
+                    float sign = k == 0 ? 1f : -1f;                                    // up-ramp, then down-ramp
+                    var dir = new Vector3(0f, sign * Mathf.Sin(alpha * Mathf.Deg2Rad), Mathf.Cos(alpha * Mathf.Deg2Rad));
+                    var normal = new Vector3(0f, Mathf.Cos(alpha * Mathf.Deg2Rad), -sign * Mathf.Sin(alpha * Mathf.Deg2Rad));
+                    var mid = new Vector3(0f, heightM * 0.5f, z0 + half * 0.5f + (k == 0 ? 0f : half));
+                    var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    cube.transform.SetPositionAndRotation(mid - normal * 0.05f, Quaternion.LookRotation(dir, normal));
+                    cube.transform.localScale = new Vector3(20f, 0.1f, half / Mathf.Cos(alpha * Mathf.Deg2Rad));
+                    cube.AddComponent<VehicleSurface>().Surface = AssetDatabase.LoadAssetAtPath<SurfaceDefinition>(Asphalt);
+                    parts[k] = cube;
+                }
+                Physics.SyncTransforms();
+                v.ResetTo(new Vector3(0f, v.transform.position.y, 0f), Quaternion.identity);
+                v.ForceForwardSpeed(kmh / 3.6f);
+                h.Script.Policy = veh => new DriverIntent { Throttle = Mathf.Clamp01((kmh / 3.6f - veh.State.Speed) * 0.3f + 0.1f) };
+                var probe = new Probe(v);
+                for (int i = 0; i < h.StepsFor(6f) && v.transform.position.z < z0 + 25f; i++)
+                {
+                    h.Step();
+                    if (v.transform.position.z > z0 - 6f) probe.Sample(v, h.Dt);
+                }
+                return (probe, $"{heightM * 100f:0} cm hump at {kmh:0} km/h: airborne {probe.Airborne}, max upward vy {probe.MaxUpVy:0.00} m/s, max wheel load {probe.MaxLoadOverWeight:0.00} x weight, bump-stop hits {VehicleEventLog.Count("bump_stop")}, load clamps {VehicleEventLog.Count("load_clamp")}");
+            }
+            finally { foreach (var c in parts) if (c != null) Object.DestroyImmediate(c); VehicleEventLog.Enabled = false; }
+        }
+
+        [TestCase(40f, 0.08f)]
+        [TestCase(60f, 0.08f)]
+        [TestCase(100f, 0.08f)]
+        [TestCase(40f, 0.15f)]
+        [TestCase(60f, 0.15f)]
+        [TestCase(100f, 0.15f)]
+        public void ASpeedHump_DoesNotLaunchTheCar(float kmh, float heightM)
+        {
+            var (probe, line) = DriveOverHump(kmh, heightM);
+            Debug.Log("[P2] " + line);
+            Assert.IsFalse(probe.Airborne, "no airborne event over a speed hump (the pre-P2 damper launched a 15 cm hump at 100 km/h)");
+            Assert.Less(probe.MaxUpVy, 1.5f, "the body is not thrown up by the hump");
+            Assert.Less(probe.MaxLoadOverWeight, 2.0f, "no wheel is driven into the clamp by the hump");
+        }
+
         [TestCase(50f)]
         [TestCase(120f)]
         public void TheLandingAndKerbBounds_HoldAtOtherPhysicsRates(float hz)

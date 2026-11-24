@@ -87,6 +87,15 @@ namespace VeyraCity.VehiclePhysics
         float trimHeightTarget, trimSpringTarget = 1f, trimDamperTarget = 1f;
         float trimHeightRate, trimSpringRate, trimDamperRate;
 
+        /// <summary>
+        /// Largest damper speed (m/s) that the road's own rise or fall under a wheel may add to the body's. Measured (P2b): 0 (body
+        /// velocity only) let the car launch off a 0.9 m collider ramp at A1 s 2050 (R_SMOKE: vy 1.99 m/s, 0.43 s airborne; with the
+        /// old finite difference it did not); 3 m/s brought back the old spikes (3 cm seam 0.84 x weight, 15 cm hump at 100 km/h airborne);
+        /// 1 m/s keeps both: no hop on A1 and every <c>SuspensionRobustnessTests</c> bound (kerb edges, seams, humps, landings, 50/120 Hz).
+        /// </summary>
+        public const float RoadDamperSpeedLimit = 1f;
+        readonly float[] prevLength = new float[WheelCount];
+        readonly bool[] prevGrounded = new bool[WheelCount];
         public VehicleDefinition Definition => definition;
         /// <summary>The layers the wheel casts see; <see cref="VeyraLayers.WorldMask"/> unless a mask was set.</summary>
         public LayerMask WheelMask { get => wheelMask.value != 0 ? wheelMask : (LayerMask)VeyraLayers.WorldMask; set => wheelMask = value; }
@@ -386,8 +395,18 @@ namespace VeyraCity.VehiclePhysics
                 if (w.Grounded)
                 {
                     Vector3 groundVelocity = hit.rigidbody != null ? hit.rigidbody.GetPointVelocity(hit.point) : Vector3.zero;
-                    compressionVelocity = Vector3.Dot(groundVelocity - rb.GetPointVelocity(mount), up);
+                    float bodyTerm = Vector3.Dot(groundVelocity - rb.GetPointVelocity(mount), up);
+                    // + the road's share: how fast the ground itself rises or falls under the wheel as the car rolls over it (the
+                    // old finite difference had it, so a crest or a ramp end was damped; the body velocity alone does not see it and
+                    // the car hopped at A1 s 2050). Only while the wheel was on the ground the step before, and limited to
+                    // RoadDamperSpeedLimit: a kerb edge or a collider seam moves the cast length by centimetres in one step, which
+                    // as a speed is metres per second and used to be answered with the whole 3 m g clamp.
+                    float roadTerm = 0f;
+                    if (prevGrounded[i]) roadTerm = Mathf.Clamp((prevLength[i] - length) / dt - bodyTerm, -RoadDamperSpeedLimit, RoadDamperSpeedLimit);
+                    compressionVelocity = bodyTerm + roadTerm;
                 }
+                prevLength[i] = length;
+                prevGrounded[i] = w.Grounded;
                 w.SuspensionLength = length;
                 w.Compression = compression;
 
@@ -1008,6 +1027,7 @@ namespace VeyraCity.VehiclePhysics
             {
                 wheels[i].AngularVelocity = 0f;
                 wheels[i].SlipRatio = 0f;
+                prevGrounded[i] = false;
             }
             powertrain?.ForceGear(1);
         }
@@ -1039,9 +1059,32 @@ namespace VeyraCity.VehiclePhysics
         /// rising faster than <see cref="VehicleEventLog.AirborneRiseSpeed"/> at some point (a car cornering on two wheels does
         /// not rise). Logged when both hold, and again with its duration and rise when the wheels are back.
         /// </summary>
+        struct LiftSample { public float y, vy; public int grounded; public Vector4 length, load; }
+        readonly LiftSample[] liftHistory = new LiftSample[32];
+        int liftHistoryNext;
+
+        /// <summary>The last 0.3 s before an airborne event, every 5th step: height, vertical speed, wheels down, suspension lengths and loads (the cause of a hop is in these numbers).</summary>
+        string LiftHistory()
+        {
+            var sb = new System.Text.StringBuilder(" history(t-0.30..now):");
+            for (int k = 30; k >= 0; k -= 5)
+            {
+                var h = liftHistory[((liftHistoryNext - 1 - k) % 32 + 32) % 32];
+                sb.Append($" [y {h.y:0.000} vy {h.vy:0.00} g{h.grounded} L {h.length.x:0.00}/{h.length.y:0.00}/{h.length.z:0.00}/{h.length.w:0.00} F {h.load.x / 1000f:0.0}/{h.load.y / 1000f:0.0}/{h.load.z / 1000f:0.0}/{h.load.w / 1000f:0.0}kN]");
+            }
+            return sb.ToString();
+        }
+
         void TrackLift(float dt, int grounded)
         {
             float vy = rb.linearVelocity.y, y = rb.position.y;
+            liftHistory[liftHistoryNext] = new LiftSample
+            {
+                y = y, vy = vy, grounded = grounded,
+                length = new Vector4(wheels[0].SuspensionLength, wheels[1].SuspensionLength, wheels[2].SuspensionLength, wheels[3].SuspensionLength),
+                load = new Vector4(wheels[0].Load, wheels[1].Load, wheels[2].Load, wheels[3].Load),
+            };
+            liftHistoryNext = (liftHistoryNext + 1) % 32;
             if (grounded <= 2)
             {
                 if (liftTime <= 0f) { liftStartY = liftPeakY = y; liftMaxVy = vy; liftMinGrounded = grounded; liftReported = false; }
@@ -1052,7 +1095,7 @@ namespace VeyraCity.VehiclePhysics
                 if (!liftReported && liftTime >= VehicleEventLog.AirborneSeconds && liftMaxVy > VehicleEventLog.AirborneRiseSpeed)
                 {
                     liftReported = true;
-                    VehicleEventLog.Event("airborne_start", name, transform.position, $"{grounded} wheels down, vy {vy:0.00} m/s (peak {liftMaxVy:0.00}), {rb.linearVelocity.magnitude * 3.6f:0} km/h, pitch {transform.eulerAngles.x:0}");
+                    VehicleEventLog.Event("airborne_start", name, transform.position, $"{grounded} wheels down, vy {vy:0.00} m/s (peak {liftMaxVy:0.00}), {rb.linearVelocity.magnitude * 3.6f:0} km/h, pitch {transform.eulerAngles.x:0}.{LiftHistory()}");
                 }
             }
             else if (liftTime > 0f)

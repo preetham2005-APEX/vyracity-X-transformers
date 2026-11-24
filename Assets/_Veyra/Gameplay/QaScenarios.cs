@@ -146,9 +146,9 @@ namespace VeyraCity.Gameplay
         IEnumerator RaceStarts(int n)
         {
             var races = Career.QuickRaces();
-            var csv = new StringBuilder("start,race,grid_drift_m,max_vy_mps,nudges,respawns,airborne,bump_stops,teleports,went_racing\n");
+            var csv = new StringBuilder("start,race,grid_drift_m,max_vy_mps,nudges,respawns,airborne,bump_stops,teleports,went_racing,rivals,rivals_interpolated,rival_frames,rival_stalled_frames\n");
             var race = gf.GetComponent<RaceSession>();
-            int badDrift = 0, nudged = 0, airborne = 0;
+            int badDrift = 0, nudged = 0, airborne = 0, rivalCount = 0, rivalsInterp = 0, rivalFrames = 0, rivalStalled = 0;
             float worstDrift = 0f;
             for (int i = 0; i < n; i++)
             {
@@ -177,10 +177,28 @@ namespace VeyraCity.Gameplay
                 bool racing = race.State == RaceSession.Phase.Racing;
                 float tGo = Time.time;
                 while (Time.time - tGo < 1.5f) { yield return new WaitForFixedUpdate(); maxVy = Mathf.Max(maxVy, Mathf.Abs(car.Body.linearVelocity.y)); }
+                // the rivals' drawn motion: frames on which a rival moving faster than 10 m/s did not move on screen (physics steps slower than frames, no interpolation)
+                var rivals = new List<VehicleController>();
+                foreach (var vc in FindObjectsByType<VehicleController>()) if (vc != car && vc.isActiveAndEnabled) rivals.Add(vc);
+                int interp = 0, moving = 0, stalled = 0;
+                var last = new Vector3[rivals.Count];
+                for (int k = 0; k < rivals.Count; k++) { if (rivals[k].Body.interpolation == RigidbodyInterpolation.Interpolate) interp++; last[k] = rivals[k].transform.position; }
+                float tFrames = Time.time;
+                while (Time.time - tFrames < 1.5f)
+                {
+                    yield return null;
+                    for (int k = 0; k < rivals.Count; k++)
+                    {
+                        var p = rivals[k].transform.position;
+                        if (rivals[k].Body.linearVelocity.sqrMagnitude > 100f) { moving++; if ((p - last[k]).sqrMagnitude < 1e-8f) stalled++; }
+                        last[k] = p;
+                    }
+                }
+                rivalCount += rivals.Count; rivalsInterp += interp; rivalFrames += moving; rivalStalled += stalled;
                 int nudges = (stuck != null ? stuck.Nudges : 0) - nudges0, resp = (stuck != null ? stuck.Respawns : 0) - resp0;
                 int air = VehicleEventLog.Count("airborne_start", car.name) - air0, bump = VehicleEventLog.Count("bump_stop", car.name) - bump0, tp = VehicleEventLog.Count("teleport", car.name) - tp0;
-                Say($"race start {i + 1}/{n} {def.Id} ({def.RouteId}): moved {F(drift)} m before GO, max |vy| {F(maxVy)} m/s, nudges {nudges}, respawns {resp}, airborne {air}, bump stops {bump}, teleports {tp}, reached GO {racing}");
-                csv.AppendLine($"{i + 1},{def.Id},{F(drift)},{F(maxVy)},{nudges},{resp},{air},{bump},{tp},{racing}");
+                Say($"race start {i + 1}/{n} {def.Id} ({def.RouteId}): moved {F(drift)} m before GO, max |vy| {F(maxVy)} m/s, nudges {nudges}, respawns {resp}, airborne {air}, bump stops {bump}, teleports {tp}, reached GO {racing}; rivals {rivals.Count} ({interp} interpolated), {stalled}/{moving} moving-rival frames did not move on screen");
+                csv.AppendLine($"{i + 1},{def.Id},{F(drift)},{F(maxVy)},{nudges},{resp},{air},{bump},{tp},{racing},{rivals.Count},{interp},{moving},{stalled}");
                 if (drift > GridDriftLimitM) badDrift++;
                 if (nudges > 0) nudged++;
                 if (air > 0) airborne++;
@@ -190,6 +208,11 @@ namespace VeyraCity.Gameplay
             Check("race start: no movement before GO", badDrift == 0, $"{badDrift}/{n} starts moved more than {GridDriftLimitM} m, worst {F(worstDrift)} m");
             Check("race start: no stuck nudge", nudged == 0, $"{nudged}/{n} starts were nudged");
             Check("race start: no airborne event", airborne == 0, $"{airborne}/{n} starts went airborne");
+            Check("rivals: every rival interpolates", rivalsInterp == rivalCount, $"{rivalsInterp}/{rivalCount} rival bodies");
+            float fps = 1f / Mathf.Max(1e-4f, Time.smoothDeltaTime), physHz = 1f / Time.fixedDeltaTime;
+            if (fps > physHz * 1.1f && rivalFrames > 0)
+                Check("rivals: smooth on screen", rivalStalled <= rivalFrames * 0.05f, $"{rivalStalled}/{rivalFrames} moving-rival frames did not move ({fps:0} FPS vs {physHz:0} Hz physics; about {(1f - physHz / fps) * 100f:0}% would stall without interpolation)");
+            else Say($"rivals: smoothness not measurable here ({fps:0} FPS is not above the {physHz:0} Hz physics rate; run with -veyraFixedHz 50): {rivalStalled}/{rivalFrames} stalled");
         }
 
         // ------------------------------------------------------------------ shunts

@@ -21,8 +21,10 @@ namespace VeyraCity.Gameplay
             var root = new GameObject(def.DisplayName);
             root.transform.SetPositionAndRotation(position, rotation);
             var rb = root.AddComponent<Rigidbody>();
-            rb.interpolation = interpolate ? RigidbodyInterpolation.Interpolate : RigidbodyInterpolation.None;
-            rb.collisionDetectionMode = interpolate ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.Discrete;
+            // a drawn car (player, rival) gets interpolation, continuous collision and the solver values of VehicleBodySettings (P3);
+            // `interpolate: false` is the script-simulated test body: Unity's defaults, so the handling tests keep their numbers
+            if (interpolate) VehicleBodySettings.Active.ApplyRendered(rb);
+            else { rb.interpolation = RigidbodyInterpolation.None; rb.collisionDetectionMode = CollisionDetectionMode.Discrete; }
 
             var wheels = new Transform[4];
             var calipers = new Transform[4];

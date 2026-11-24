@@ -14,6 +14,7 @@ namespace VeyraCity.EditorTools
     {
         const string DbPath = "Assets/_Veyra/Data/GameDatabase.asset";
         const string NitroPath = "Assets/_Veyra/Data/Tuning/NitroTuning.asset";
+        const string BodySettingsPath = "Assets/_Veyra/Data/Vehicles/VehicleBodySettings.asset";
 
         /// <summary>D2 round 3 asset step in one batch call: tuning assets, the material library (soft-particle template). -executeMethod VeyraCity.EditorTools.TuningAssets.EnsureD2</summary>
         public static void EnsureD2()
@@ -84,8 +85,17 @@ namespace VeyraCity.EditorTools
                 db.Nitro = nitro;
                 EditorUtility.SetDirty(db);
             }
+            // P3: how every vehicle rigidbody is set up (interpolation, continuous collision, contact solver values)
+            var body = AssetDatabase.LoadAssetAtPath<VeyraCity.VehiclePhysics.VehicleBodySettings>(BodySettingsPath);
+            if (body == null)
+            {
+                body = ScriptableObject.CreateInstance<VeyraCity.VehiclePhysics.VehicleBodySettings>();
+                AssetDatabase.CreateAsset(body, BodySettingsPath);
+                Debug.Log($"[Tuning] created {BodySettingsPath}");
+            }
+            if (db.BodySettings != body) { db.BodySettings = body; EditorUtility.SetDirty(db); }
             AssetDatabase.SaveAssets();
-            Debug.Log($"[Tuning] GameDatabase.Nitro = {AssetDatabase.GetAssetPath(db.Nitro)}");
+            Debug.Log($"[Tuning] GameDatabase.Nitro = {AssetDatabase.GetAssetPath(db.Nitro)}, BodySettings = {AssetDatabase.GetAssetPath(db.BodySettings)}");
         }
     }
 }

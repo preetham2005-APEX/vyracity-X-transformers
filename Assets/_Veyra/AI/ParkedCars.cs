@@ -193,6 +193,7 @@ namespace VeyraCity.AI
                 if (rb == null) rb = go.AddComponent<Rigidbody>();
                 rb.mass = 1350f;
                 rb.interpolation = RigidbodyInterpolation.Interpolate;
+                VeyraCity.VehiclePhysics.VehicleBodySettings.Active.ApplySolver(rb);   // P3: slow depenetration, more solver iterations
                 go.AddComponent<ParkedCar>();
             }
             var body = go.GetComponent<Rigidbody>();

@@ -237,6 +237,7 @@ namespace VeyraCity.AI
             rb.isKinematic = true;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            VehicleBodySettings.Active.ApplySolver(rb);   // P3: slow depenetration, more solver iterations
             var tc = go.GetComponent<TrafficCar>();
             if (tc == null) tc = go.AddComponent<TrafficCar>();
             tc.Id = ++nextId;
