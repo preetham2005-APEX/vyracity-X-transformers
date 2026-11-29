@@ -14,6 +14,9 @@ namespace VeyraCity.Gameplay
     ///    high-speed rumble;
     ///  * speed-scaled camera motion blur (its own global Volume) and wind streaks past the lens above ~140 km/h.
     /// Every effect scales with <see cref="SpeedEffectsIntensity"/> (comfort setting).
+    /// CAM-Q: a mode change blends over <see cref="BlendSeconds"/> instead of cutting; while the assault form is out
+    /// (<see cref="Combat"/>) the chase modes frame higher and further back, looking further ahead, so the turret and its tracers
+    /// stay in view; the bonnet eye is per car (<see cref="HoodEyeFor"/>), never inside the body.
     /// </summary>
     [DefaultExecutionOrder(100)]
     [RequireComponent(typeof(Camera))]
@@ -25,6 +28,14 @@ namespace VeyraCity.Gameplay
         [Tooltip("Camera roll toward the slide at full drift, degrees")] public float DriftDutchDeg = 4f;
         public Mode CurrentMode = Mode.Chase;
         public bool LookBack;
+        /// <summary>CAM-Q: the assault form is out: combat framing in the chase modes (blended in and out).</summary>
+        public bool Combat;
+        /// <summary>CAM-Q: mode changes and the combat framing blend over this long, s.</summary>
+        public const float BlendSeconds = 0.4f;
+        /// <summary>CAM-Q combat framing: camera height and distance behind the car, look-at height and distance ahead, m.</summary>
+        public const float CombatHeight = 2.4f, CombatDistance = 7f, CombatLookUp = 1.2f, CombatLookAhead = 10f;
+        /// <summary>CAM-Q: the bonnet eye clears the car's own colliders by at least this much, m (the camera tour's check).</summary>
+        public const float HoodClearance = 0.2f;
         public float BaseFov = 60f;
         [Tooltip("Extra FOV at the reference speed (comfort setting scales it)")] public float SpeedFov = 14f;
         public float FovSpeedRef = 70f;
@@ -46,8 +57,17 @@ namespace VeyraCity.Gameplay
         MotionBlur blur;
         Volume nitroVolume;
         ParticleSystem streaks;
+        float combatK, blendT = 1f;
+        Vector3 blendFromLocal, hoodEye = new Vector3(0f, 1.12f, 0.35f);   // CAM-Q: the blend's start pose is kept in the car's space
+        Quaternion blendFromRot = Quaternion.identity;
+        static readonly RaycastHit[] hoodHits = new RaycastHit[16];
+        static readonly Collider[] hoodOverlap = new Collider[16];
 
         public VehicleController Target => target;
+        /// <summary>CAM-Q: the bonnet view's eye for the current car, in its local space.</summary>
+        public Vector3 HoodEye => hoodEye;
+        /// <summary>CAM-Q: 0..1, how far the combat framing is blended in.</summary>
+        public float CombatBlend => combatK;
         /// <summary>Adds camera trauma 0..1 (shake grows with its square and decays over about a second).</summary>
         public void AddTrauma(float amount) => trauma = Mathf.Clamp01(trauma + amount);
 
@@ -60,8 +80,14 @@ namespace VeyraCity.Gameplay
         void OnDestroy()
         {
             Unhook();
-            if (blurVolume != null) Destroy(blurVolume.gameObject);
-            if (nitroVolume != null) Destroy(nitroVolume.gameObject);
+            if (blurVolume != null) Kill(blurVolume.gameObject);
+            if (nitroVolume != null) Kill(nitroVolume.gameObject);
+        }
+
+        static void Kill(Object o)
+        {
+            if (Application.isPlaying) Destroy(o);
+            else DestroyImmediate(o);   // edit-mode tests
         }
 
         public void SetTarget(VehicleController v)
@@ -69,10 +95,12 @@ namespace VeyraCity.Gameplay
             Unhook();
             target = v;
             snapped = false;
+            blendT = 1f;
             trauma = 0f;
             nitro = v != null ? v.GetComponent<NitroSystem>() : null;
             if (v != null)
             {
+                hoodEye = HoodEyeFor(v);
                 v.Collided += OnCollided;
                 v.Scraped += OnScraped;
                 for (int i = 0; i < 4; i++) lastCompression[i] = 0f;
@@ -95,18 +123,80 @@ namespace VeyraCity.Gameplay
         void OnScraped(Vector3 point, Vector3 normal, float intensity) => AddTrauma(intensity * 0.05f);
 
         /// <summary>The camera jumps to its framing behind the car instead of gliding there (after a placement or a teleport).</summary>
-        public void Cut() => snapped = false;
-
-        public void Cycle()
+        public void Cut()
         {
-            CurrentMode = (Mode)(((int)CurrentMode + 1) % 3);
             snapped = false;
+            blendT = 1f;
         }
 
-        void LateUpdate()
+        public void Cycle() => SetMode((Mode)(((int)CurrentMode + 1) % 3));
+
+        /// <summary>CAM-Q: changes the view, blending over <see cref="BlendSeconds"/> from where the camera is now (no cut).</summary>
+        public void SetMode(Mode m)
+        {
+            if (m == CurrentMode) return;
+            if (target != null && isActiveAndEnabled)
+            {
+                var t = target.transform;
+                blendFromLocal = t.InverseTransformPoint(transform.position);
+                blendFromRot = Quaternion.Inverse(t.rotation) * transform.rotation;
+                blendT = 0f;
+            }
+            CurrentMode = m;
+            snapped = false;   // the new mode's own smoothing starts at its framing; the blend carries the picture there
+        }
+
+        /// <summary>
+        /// CAM-Q: the bonnet eye for a car, in its local space: a <c>Cam_Hood</c> empty when the model has one; else over the hood (a
+        /// quarter of the body length ahead of the centre), 0.35 m above the car's own colliders there; either way raised until it is
+        /// <see cref="HoodClearance"/> clear of them, so the view is never inside the body.
+        /// </summary>
+        public static Vector3 HoodEyeFor(VehicleController v)
+        {
+            var t = v.transform;
+            Physics.SyncTransforms();   // a car spawned this frame: its colliders must be where its transform is
+            Vector3 dims = v.Definition != null && v.Definition.Chassis.Dimensions.sqrMagnitude > 0.01f ? v.Definition.Chassis.Dimensions : new Vector3(1.9f, 1.4f, 4.5f);
+            Vector3 eye = new Vector3(0f, dims.y + 0.35f, dims.z * 0.25f);   // without colliders under the hood: above the roof line
+            var marker = FindDeep(t, "Cam_Hood");
+            if (marker != null) eye = t.InverseTransformPoint(marker.position);
+            else
+            {
+                Vector3 from = t.TransformPoint(new Vector3(0f, dims.y + 2f, dims.z * 0.25f));
+                int n = Physics.RaycastNonAlloc(from, -t.up, hoodHits, dims.y + 4f, ~0, QueryTriggerInteraction.Ignore);
+                float best = float.MaxValue;
+                for (int i = 0; i < n; i++)
+                    if (hoodHits[i].collider.attachedRigidbody == v.Body && hoodHits[i].distance < best) best = hoodHits[i].distance;
+                if (best < float.MaxValue) eye = t.InverseTransformPoint(from - t.up * best) + Vector3.up * 0.35f;
+            }
+            for (int k = 0; k < 40 && TouchesOwn(v, t.TransformPoint(eye)); k++) eye.y += 0.05f;
+            return eye;
+        }
+
+        static bool TouchesOwn(VehicleController v, Vector3 p)
+        {
+            int n = Physics.OverlapSphereNonAlloc(p, HoodClearance, hoodOverlap, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++) if (hoodOverlap[i].attachedRigidbody == v.Body) return true;
+            return false;
+        }
+
+        static Transform FindDeep(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            for (int i = 0; i < t.childCount; i++)
+            {
+                var f = FindDeep(t.GetChild(i), name);
+                if (f != null) return f;
+            }
+            return null;
+        }
+
+        void LateUpdate() => Tick(Time.unscaledDeltaTime);
+
+        /// <summary>One frame of the camera (public so a script-simulated test can drive it).</summary>
+        public void Tick(float frameDt)
         {
             if (target == null || target.Body == null) return;
-            float dt = Mathf.Max(1e-4f, Time.unscaledDeltaTime);
+            float dt = Mathf.Max(1e-4f, frameDt);
             Transform t = target.transform;
             Rigidbody rb = target.Body;
             Vector3 pos = t.position;
@@ -117,14 +207,13 @@ namespace VeyraCity.Gameplay
             nitroKick = Mathf.Lerp(nitroKick, boost, 1f - Mathf.Exp(-6f * dt));
             driftK = Mathf.Lerp(driftK, st.DriftBlend, 1f - Mathf.Exp(-4f * dt));
             GatherTrauma(st, speed, dt);
+            combatK = Mathf.MoveTowards(combatK, Combat ? 1f : 0f, dt / BlendSeconds);
 
             if (CurrentMode == Mode.Bonnet)
             {
-                transform.SetPositionAndRotation(t.TransformPoint(new Vector3(0f, 1.12f, 0.35f)),
+                transform.SetPositionAndRotation(t.TransformPoint(hoodEye),   // CAM-Q: per car, clear of its own colliders
                     LookBack ? t.rotation * Quaternion.Euler(0f, 180f, 0f) : t.rotation);
-                ApplyShake(dt, 0.4f);
-                ApplyFov(speed, dt);
-                UpdateSpeedEffects(speed, boost);
+                Finish(t, dt, speed, boost, 0.4f);
                 return;
             }
 
@@ -152,6 +241,10 @@ namespace VeyraCity.Gameplay
             // iteration 8: the camera lags under acceleration and closes in under braking (Asphalt / GTA weight)
             gLag = Mathf.Lerp(gLag, Mathf.Clamp(st.LongitudinalG * 0.7f, -0.45f, 0.6f) * SpeedEffectsIntensity, 1f - Mathf.Exp(-3f * dt));
             distance += gLag;
+            // CAM-Q: combat framing while the turret is out: higher and further back, so the turret and its tracers stay in view
+            float smoothK = combatK * combatK * (3f - 2f * combatK);
+            distance = Mathf.Lerp(distance, CombatDistance + gLag, smoothK);
+            height = Mathf.Lerp(height, CombatHeight, smoothK);
 
             if (!snapped)
             {
@@ -185,17 +278,33 @@ namespace VeyraCity.Gameplay
             // pull in instantly, release slowly
             camDistance = allowed < camDistance ? allowed : Mathf.Lerp(camDistance, allowed, 1f - Mathf.Exp(-2.5f * dt));
             if (camDistance < want - 0.01f) camPos = pivot + toCam / want * camDistance;
-            Vector3 lookAt = pos + Vector3.up * 0.85f + smoothedDir * 3.0f;
+            Vector3 lookAt = pos + Vector3.up * Mathf.Lerp(0.85f, CombatLookUp, smoothK) + smoothedDir * Mathf.Lerp(3.0f, CombatLookAhead, smoothK);
             transform.SetPositionAndRotation(camPos, Quaternion.LookRotation(lookAt - camPos, Vector3.up));
             // Asphalt-style bank: the camera rolls a little into the turn with lateral g.
             // D2 (round 3): plus a drift dutch angle, leaning the frame toward the slide (about 4 deg at full drift)
             float dutch = -Mathf.Sign(st.SlipAngleDeg) * DriftDutchDeg * driftK * Mathf.Clamp01(Mathf.Abs(st.SlipAngleDeg) / 25f);
             roll = Mathf.Lerp(roll, Mathf.Clamp(-st.LateralG * 2.4f + dutch, -6f, 6f) * SpeedEffectsIntensity, 1f - Mathf.Exp(-4f * dt));
             transform.rotation *= Quaternion.Euler(0f, 0f, roll);
-            ApplyShake(dt, 1f);
+            Finish(t, dt, speed, boost, 1f);
+        }
+
+        /// <summary>CAM-Q: blends from the previous mode's pose (kept in the car's space) for BlendSeconds, then shake, FOV and speed effects.</summary>
+        void Finish(Transform t, float dt, float speed, float boost, float shake)
+        {
+            if (blendT < 1f)
+            {
+                blendT = Mathf.Min(1f, blendT + dt / BlendSeconds);
+                float k = blendT * blendT * (3f - 2f * blendT);
+                transform.SetPositionAndRotation(Vector3.Lerp(t.TransformPoint(blendFromLocal), transform.position, k),
+                                                 Quaternion.Slerp(t.rotation * blendFromRot, transform.rotation, k));
+            }
+            ApplyShake(dt, shake);
             ApplyFov(speed, dt);
             UpdateSpeedEffects(speed, boost);
         }
+
+        /// <summary>CAM-Q: 0..1 through the current mode blend (1 = done).</summary>
+        public float ModeBlend => blendT;
 
         void GatherTrauma(in VehicleState st, float speed, float dt)
         {

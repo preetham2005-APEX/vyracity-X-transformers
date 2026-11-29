@@ -17,6 +17,7 @@ Pipeline (CLAUDE.md "Blender -> Unity" and "Vehicles in Blender"):
     the hub is the centre of the tyre, every piece inside the tyre cylinder spins with it
   * Wheel_FL/FR/RL/RR empties at the hub centres (location is not applied), Caliper_* empties for brake parts
   * Body_LOD0/1/2 (LOD0 <= --lod0 tris, LOD1 <= 40k, LOD2 <= 10k), UBX_Chassis box, UCX_Body convex hull <= 250 faces
+  * CAM-Q: Cam_Hood / Cam_Bumper / Cam_Driver empties for the game's camera views (when the hubs were found)
   * materials.json (glTF PBR values, texture transforms, roles) and the textures, with metallic-roughness
     repacked to Unity's metallic (R) + smoothness (A)
   * FBX (-Z forward, Y up, baked space transform, no embedded media), process_report.json, preview PNG
@@ -836,6 +837,32 @@ def render_check_views(cam, base, mn, mx):
 
 
 # ------------------------------------------------------------------------------------------------ main
+def camera_anchors(lod0, hubs, mn, mx):
+    """CAM-Q: Cam_Hood / Cam_Bumper / Cam_Driver empties for the game's bonnet, bumper and driver views (the game computes its
+    own hood eye from the car's colliders when a model has none). Hood: 55 % of the way from mid-wheelbase to the front axle,
+    0.35 m above the body there; bumper: just ahead of the front bumper, 0.55 m up; driver: left seat, at eye height."""
+    front = (hubs["FL"]["centre"][1] + hubs["FR"]["centre"][1]) / 2
+    rear = (hubs["RL"]["centre"][1] + hubs["RR"]["centre"][1]) / 2
+    sign = 1.0 if front > rear else -1.0
+    mid = (front + rear) / 2
+    y_hood = mid + 0.55 * (front - mid)
+    inv = lod0.matrix_world.inverted()
+    origin = Vector((0.0, y_hood, mx.z + 1.0))
+    down = (inv.to_3x3() @ Vector((0.0, 0.0, -1.0))).normalized()
+    hit, loc, _normal, _index = lod0.ray_cast(inv @ origin, down)
+    top = (lod0.matrix_world @ loc).z if hit else mn.z + (mx.z - mn.z) * 0.7
+    anchors = {
+        "Cam_Hood": (0.0, y_hood, top + 0.35),
+        "Cam_Bumper": (0.0, (mx.y if sign > 0 else mn.y) + sign * 0.05, mn.z + 0.55),
+        "Cam_Driver": (-0.19 * (mx.x - mn.x), mid - sign * 0.15, min(mn.z + 1.15, mx.z - 0.12)),
+    }
+    for name, p in anchors.items():
+        e = bpy.data.objects.new(name, None)
+        e.location = p
+        bpy.context.scene.collection.objects.link(e)
+    return {k: [round(c, 3) for c in v] for k, v in anchors.items()}
+
+
 def main():
     o = args()
     src, cid = o["src"].replace("\\", "/"), o["id"]
@@ -968,6 +995,7 @@ def main():
     allmn, allmx = world_bbox([lod0] + list(wheel_objs))
     report["dimensions"] = [round(allmx.x - allmn.x, 3), round(allmx.z - allmn.z, 3), round(allmx.y - allmn.y, 3)]
     if ok:
+        report["camera_anchors"] = camera_anchors(lod0, report["hubs"], mn, mx)
         hb = report["hubs"]
         report["wheelbase"] = round(abs(hb["FL"]["centre"][1] - hb["RL"]["centre"][1]), 4)
         report["track_front"] = round(abs(hb["FL"]["centre"][0] - hb["FR"]["centre"][0]), 4)

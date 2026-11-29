@@ -178,7 +178,13 @@ namespace VeyraCity.Gameplay
             input = GetComponent<PlayerDriverInput>();
             if (input == null) input = gameObject.AddComponent<PlayerDriverInput>();
             input.PausePressed += OnPausePressed;
-            input.CameraCyclePressed += () => { if (chaseCamera != null && chaseCamera.enabled) chaseCamera.Cycle(); };
+            input.CameraCyclePressed += () =>
+            {
+                if (chaseCamera == null || !chaseCamera.enabled) return;
+                chaseCamera.Cycle();
+                if (save != null) save.Settings.CameraMode = (int)chaseCamera.CurrentMode;   // CAM-Q: kept between sessions (the regular save writes it)
+            };
+            if (chaseCamera != null) chaseCamera.CurrentMode = (ChaseCamera.Mode)Mathf.Clamp(save.Settings.CameraMode, 0, 2);
             // P4: the reset key is a short hold (Update), not a press, so a brush of R does not teleport the car
             input.NextVehiclePressed += OnNextVehiclePressed;   // CB 3.1: F5 test drive in free roam (Development builds)
             hud = gameObject.AddComponent<HudController>();
@@ -1355,6 +1361,8 @@ namespace VeyraCity.Gameplay
 
         void OnNearMiss() => hud.ShowToast("NEAR MISS  +5", UIKit.Amber, 1.4f);
 
+        bool lookBackHeld;
+
         VehicleHealth playerHealth;
         Coroutine wreckedRoutine;
 
@@ -1621,6 +1629,13 @@ namespace VeyraCity.Gameplay
         {
             if (noTraffic && traffic != null && traffic.Active) traffic.Active = false;   // -veyraNoTraffic (route validation)
             SyncWeapons();   // CB14
+            if (chaseCamera != null)
+            {
+                // CAM-Q: look back while held (free roam and races); written only when it changes, so a QA tour can set it itself
+                bool look = input != null && input.LookBackHeld && !paused && (Current == State.FreeRoam || Current == State.Race);
+                if (look != lookBackHeld) { lookBackHeld = look; chaseCamera.LookBack = look; }
+                chaseCamera.Combat = playerForm != null && playerForm.State != VehicleTransformation.Form.Normal;   // combat framing while the turret is out
+            }
             UpdateWorldMapInput();
             float dt = Time.unscaledDeltaTime;
             // P4: R held for ResetHoldSeconds resets the car; while it is stuck the HUD says so

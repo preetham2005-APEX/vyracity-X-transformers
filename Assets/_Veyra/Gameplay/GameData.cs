@@ -63,6 +63,7 @@ namespace VeyraCity.Gameplay
         public int TrafficDensity = 2;
         public int Difficulty = 1;
         public int TimeOfDay = 0; // 0 dynamic, 1 night, 2 golden, 3 day
+        public int CameraMode = 0; // CAM-Q: ChaseCamera.Mode (0 chase, 1 close chase, 2 bonnet), kept between sessions
     }
 
     [Serializable]
