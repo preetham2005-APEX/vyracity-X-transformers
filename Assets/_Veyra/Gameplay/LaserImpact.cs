@@ -89,11 +89,15 @@ namespace VeyraCity.Gameplay
             }
             else if (rb != null)
             {
+                // CB11: a car with health takes the hit's damage first (its destruction smokes, burns and, for traffic, wrecks it)
+                bool hasHealth = rb.TryGetComponent<VehicleHealth>(out var health);
+                bool destroyed = hasHealth && health.TakeHit(hit.Point);
                 var push = Push(rb, IsVehicle(rb, hit.Collider), hit.Point, hit.Direction, profile, out var at);
                 if (rb.TryGetComponent<TrafficCar>(out var traffic))
                 {
-                    kind = ImpactKind.Traffic;
-                    if (traffic.Hit(at, push, profile.TrafficHitsToWreck, profile.TrafficFlinchSeconds, profile.TrafficSwerveMetres))
+                    kind = destroyed ? ImpactKind.Wreck : ImpactKind.Traffic;
+                    // without health (QA bodies) the shooter's TrafficHitsToWreck disables it
+                    if (traffic.Hit(at, push, hasHealth ? 0 : profile.TrafficHitsToWreck, profile.TrafficFlinchSeconds, profile.TrafficSwerveMetres))
                     {
                         kind = ImpactKind.Wreck;
                         if (fx != null) fx.Wreck(rb.transform, hit.Point);
@@ -102,7 +106,7 @@ namespace VeyraCity.Gameplay
                 }
                 else
                 {
-                    kind = ImpactKind.Body;
+                    kind = destroyed ? ImpactKind.Wreck : ImpactKind.Body;
                     if (rb.isKinematic && rb.TryGetComponent<ParkedCar>(out var parked)) parked.Wake();
                     if (!rb.isKinematic)
                     {

@@ -42,6 +42,8 @@ namespace VeyraCity.Gameplay
         public CombatFormProfile CombatForm;
         [Tooltip("P3: interpolation, continuous collision and contact solver values of every vehicle body (null = code defaults)")]
         public VehicleBodySettings BodySettings;
+        [Tooltip("CB11: vehicle health, damage and destruction (null = VehicleDurabilityProfile code defaults)")]
+        public VehicleDurabilityProfile Durability;
 
         public CarEntry Car(string id)
         {

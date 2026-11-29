@@ -98,9 +98,25 @@ namespace VeyraCity.EditorTools
             }
             else log.AppendLine(db != null ? "database: CombatForm already set to " + db.CombatForm.name + " (left as is)"
                                            : "database: " + DatabasePath + " missing");
+            // CB11: the vehicle durability asset, the same way
+            var durability = AssetDatabase.LoadAssetAtPath<VehicleDurabilityProfile>(DurabilityPath);
+            if (durability == null)
+            {
+                durability = ScriptableObject.CreateInstance<VehicleDurabilityProfile>();
+                AssetDatabase.CreateAsset(durability, DurabilityPath);
+                log.AppendLine("durability: created " + DurabilityPath + " (code defaults)");
+            }
+            if (db != null && db.Durability == null)
+            {
+                db.Durability = durability;
+                EditorUtility.SetDirty(db);
+                log.AppendLine("database: Durability assigned");
+            }
             AssetDatabase.SaveAssets();
             return profile;
         }
+
+        public const string DurabilityPath = "Assets/_Veyra/Data/Combat/VehicleDurability.asset";
 
         static bool Check()
         {

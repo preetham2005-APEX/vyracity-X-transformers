@@ -199,6 +199,9 @@ namespace VeyraCity.Gameplay
             var parkedCars = new GameObject("ParkedCars").AddComponent<ParkedCars>();   // kerbside parked cars (street life)
             parkedCars.transform.SetParent(transform, false);
             parkedCars.Prefabs = traffic.CarPrefabs;
+            // CB11: every traffic and parked car has health (weapon hits and crashes wear it down; it smokes, burns, is destroyed)
+            traffic.CarCreated = go => go.AddComponent<VehicleHealth>().Bind(db != null ? db.Durability : null, VehicleHealth.Kind.Traffic);
+            parkedCars.CarCreated = go => go.AddComponent<VehicleHealth>().Bind(db != null ? db.Durability : null, VehicleHealth.Kind.Parked);
             new GameObject("TrafficLights").AddComponent<TrafficLights>().transform.SetParent(transform, false);   // junction signals
             new GameObject("StreetTrees").AddComponent<StreetTrees>().transform.SetParent(transform, false);       // tree-lined avenues
             new GameObject("SkyDome").AddComponent<SkyDome>().transform.SetParent(transform, false);              // clouds, haze, stars, moon
@@ -212,6 +215,7 @@ namespace VeyraCity.Gameplay
             race.ParticipantFinished += OnParticipantFinished;
             race.RaceFinished += OnRaceFinished;
             race.Respawned += p => { if (p.IsPlayer) hud.ShowToast("RESPAWNED", UIKit.TextDim); };
+            race.Respawned += p => { if (p.Vehicle != null && p.Vehicle.TryGetComponent<VehicleHealth>(out var vh)) vh.Restore(2f); };   // CB11: a respawned car comes back whole
             uiAudio = gameObject.AddComponent<AudioSource>();
             uiAudio.spatialBlend = 0f;
             beepLow = VehicleAudio.Beep(660f, 0.18f);
@@ -1301,6 +1305,10 @@ namespace VeyraCity.Gameplay
             playerStuck.HeldInTraffic = () => traffic != null && player != null && traffic.TouchingInLane(player.transform.position);   // P5: queued behind a stopped car is not stuck
             playerStuck.Recovered += (sr, why) => { if (chaseCamera != null) chaseCamera.Cut(); if (hud != null) hud.ShowToast("RECOVERED TO THE ROAD", UIKit.Amber, 1.6f); };
             player.FlipResetRequested += _ => { if (playerStuck != null) playerStuck.PlaceOnRoad("flipped"); };   // the upright assist failed
+            // CB11: the player car's health (after nitro's controls filter): destroyed -> "WRECKED", then a placed respawn with a shield
+            playerHealth = player.gameObject.AddComponent<VehicleHealth>();
+            playerHealth.Bind(db != null ? db.Durability : null, VehicleHealth.Kind.Car, playerDriver);
+            playerHealth.Changed += OnPlayerHealth;
             if (activities != null) { activities.Player = player; activities.Hud = hud; activities.Save = () => save; activities.Persist = () => { if (string.IsNullOrEmpty(iterShotDir)) SaveSystem.Save(save); }; }   // captures never write the profile
             traffic.PlayerCar = player;
             var parked = GetComponentInChildren<ParkedCars>();
@@ -1322,6 +1330,41 @@ namespace VeyraCity.Gameplay
         }
 
         void OnNearMiss() => hud.ShowToast("NEAR MISS  +5", UIKit.Amber, 1.4f);
+
+        VehicleHealth playerHealth;
+        Coroutine wreckedRoutine;
+
+        /// <summary>The player's car health of the current car (CB11); null between cars.</summary>
+        public VehicleHealth PlayerHealth => playerHealth;
+
+        void OnPlayerHealth(VehicleHealth h, VehicleHealth.State s)
+        {
+            if (s != VehicleHealth.State.Destroyed || h != playerHealth) return;
+            if (wreckedRoutine != null) StopCoroutine(wreckedRoutine);
+            wreckedRoutine = StartCoroutine(PlayerWrecked(h));
+        }
+
+        /// <summary>
+        /// CB11: the player's car was destroyed: "WRECKED" over the burning car (the chase camera stays on it), then a respawn on the road
+        /// (the race's own respawn in a race), ghosted through nearby cars and shielded for RespawnShieldSeconds, with full health.
+        /// </summary>
+        System.Collections.IEnumerator PlayerWrecked(VehicleHealth h)
+        {
+            var p = db != null && db.Durability != null ? db.Durability : VehicleDurabilityProfile.Defaults;
+            if (hud != null) hud.BigMessage("WRECKED", UIKit.Bad, p.RespawnDelaySeconds);
+            yield return new WaitForSeconds(p.RespawnDelaySeconds);
+            if (h == null || h != playerHealth) { wreckedRoutine = null; yield break; }   // the car was swapped meanwhile
+            if (Current == State.Race && race != null && race.Player != null && race.State == RaceSession.Phase.Racing) race.Respawn(race.Player);
+            else if (playerStuck != null)
+            {
+                float ghost = playerStuck.GhostSeconds;
+                playerStuck.GhostSeconds = p.RespawnShieldSeconds;
+                playerStuck.PlaceOnRoad("wrecked");
+                playerStuck.GhostSeconds = ghost;
+            }
+            h.Restore(p.RespawnShieldSeconds);
+            wreckedRoutine = null;
+        }
 
         VehicleController SpawnCar(CarEntry entry, VehicleDefinition def, Color paint, Pose pose, bool interpolate)
         {
@@ -1899,6 +1942,7 @@ namespace VeyraCity.Gameplay
                 nit.ResetState(NitroSystem.RaceStartAmount);
                 car.gameObject.AddComponent<VehicleAudio>().Bind(car, nit, false);
                 car.gameObject.AddComponent<VehicleFX>().Bind(car, nit, i < 2);
+                car.gameObject.AddComponent<VehicleHealth>().Bind(db.Durability, VehicleHealth.Kind.Car, drv);   // CB11 (after nitro's filter); the race's respawn restores it
                 opponents.Add(car.gameObject);
             }
             hud.SetRace(race);

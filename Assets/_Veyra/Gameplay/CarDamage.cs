@@ -31,6 +31,8 @@ namespace VeyraCity.Gameplay
         Color paint = new Color(0.5f, 0.5f, 0.5f);
         static Material shardMat, dustMat;
         public float Damage01 { get; private set; }
+        /// <summary>CB11: the engine smokes at least as if damaged this much (VehicleHealth: Damaged, Critical, Destroyed); 0 = dents only.</summary>
+        [System.NonSerialized] public float SmokeFloor01;
         /// <summary>BUG-151 diagnostics: live engine-smoke particles.</summary>
         public int EngineSmokeParticles => engineSmoke != null ? engineSmoke.particleCount : 0;
 
@@ -338,7 +340,7 @@ namespace VeyraCity.Gameplay
         void LateUpdateBody()
         {
             if (engineSmoke == null) return;
-            float k = Mathf.Clamp01((Damage01 - 0.55f) / 0.35f);
+            float k = Mathf.Clamp01((Mathf.Max(Damage01, SmokeFloor01) - 0.55f) / 0.35f);
             var em = engineSmoke.emission;
             em.rateOverTime = k * 26f;
             if (k <= 0f) return;

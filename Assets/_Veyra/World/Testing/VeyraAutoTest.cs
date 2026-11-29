@@ -185,6 +185,7 @@ namespace VeyraCity.Testing
             yield return null;
             car = gf.PlayerCar;
             if (car == null || driver == null) { yield return Abort("no player car after entering free roam"); yield break; }
+            if (gf.PlayerHealth != null) gf.PlayerHealth.Restore(1e6f);   // CB11: a route run judges the road; a scrape must not wreck and respawn the car
             autopilot = new RouteAutopilot(car);
             var preset = gf.Database != null && gf.Database.AIPreset != null ? gf.Database.AIPreset : driver.Preset;
             driver.Bind(car, autopilot, preset);

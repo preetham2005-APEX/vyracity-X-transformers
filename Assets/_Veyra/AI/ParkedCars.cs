@@ -188,6 +188,9 @@ namespace VeyraCity.AI
         [Tooltip("P5: a parked car within this distance of the driven car is a dynamic body held by its parking brake (a hit moves it, mass on both sides); undisturbed ones go back beyond DemoteRadius")]
         public float PromoteRadius = 26f, DemoteRadius = 38f;
 
+        /// <summary>CB11: every new parked car, once set up (GameFlow gives it a VehicleHealth; AI cannot reference Gameplay).</summary>
+        public Action<GameObject> CarCreated;
+
         /// <summary>Makes the parked cars around the driven car dynamic (parking brake on) and returns far cars that were not moved to kinematic.</summary>
         void UpdateBubble(Vector3 focus)
         {
@@ -243,6 +246,7 @@ namespace VeyraCity.AI
                 rb.interpolation = RigidbodyInterpolation.Interpolate;
                 VeyraCity.VehiclePhysics.VehicleBodySettings.Active.ApplySolver(rb);   // P3: slow depenetration, more solver iterations
                 go.AddComponent<ParkedCar>();
+                CarCreated?.Invoke(go);
             }
             var body = go.GetComponent<Rigidbody>();
             if (!body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }   // a kinematic body takes no velocity (it warned on every reuse)

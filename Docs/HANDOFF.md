@@ -13,14 +13,16 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
 - **S2 diagnosed, fix deferred** (user's choice 2026-11-30: combat first; commit c024decd6). Notes below.
 - **CB12 committed** (2026-11-30): bounded hit reactions, BUG-175 Fixed. Evidence `Logs/CB12/`.
 
-## Current card: CB11 — vehicle health and destruction
-Nothing started. Design (from the session-2 plan, `C:\Users\TALLA SHREYAS\.claude\plans\snuggly-floating-stroustrup.md`):
-`Gameplay/VehicleDurabilityProfile.cs` (asset `Data/Combat/VehicleDurability.asset`, via a generalised `CombatTestHarness.EnsureProfile`,
-new `GameDatabase.Durability`) + `Gameplay/VehicleHealth.cs` (TakeHit, crash damage from its own OnCollisionEnter, Restore(shield),
-Changed event, controls filter via `VehicleDriver.PostProcess`: Critical scales TorqueScale, Destroyed zeroes throttle and holds the
-brakes); destruction: lamps off, burnt tint by property block, pooled fire + smoke, one bounded explosion (≤ 2.5 m/s up, ≤ 1.5 rad/s);
-traffic `TrafficCar.Wreck()`; `CarCreated` callbacks on TrafficSystem / ParkedCars (AI cannot reference Gameplay); player death →
-respawn via `StuckRecovery.PlaceOnRoad(ghost 2 s)` + `Restore(2)`; `TrafficHitsToWreck` replaced by health; tests `VehicleHealthTests`.
+- **CB11 committed** (2026-11-30): vehicle health and destruction for the player, rivals, traffic and parked cars. Evidence `Logs/CB11/`.
+  `TrafficHitsToWreck` stays only as the fallback for traffic bodies without health (QA / test bodies).
+
+## Current card: CB13 — real projectiles
+Nothing started. Design (session-2 plan, `C:\Users\TALLA SHREYAS\.claude\plans\snuggly-floating-stroustrup.md`): pooled simulated bolts
+at `BoltSpeed` 220 m/s (asset too, now 420) + the shooter's velocity, swept every physics step with `Physics.SphereCastNonAlloc`
+(radius 0.1, `CombatMask`, ignoring the shooter) and `Pedestrians.Raycast`; the homing code (`Target`, `LocalPoint`, `Land`) goes;
+`CombatMath.Intercept` for the auto-aim lead (kinematic traffic velocity = `Forward·Speed`); keep the energy cell, fire rate, alternating
+barrels, 0 allocations per shot, `Fired` / `Impact`; tests ≥ 18/20 hits on a car crossing at 60 m/s 40 m out, no tunnelling through a
+0.2 m wall; TuningVersion bump.
 
 ## Deferred: S2 — remaining Phase-1 road defects
 What is left for "all three routes pass their driving rules":

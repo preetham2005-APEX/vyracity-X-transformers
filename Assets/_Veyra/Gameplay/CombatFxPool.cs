@@ -70,11 +70,15 @@ namespace VeyraCity.Gameplay
         /// <summary>Deploy flourishes played (CB 4.3).</summary>
         public int TransformFlashes { get; private set; }
 
+        /// <summary>CB11: the newest pool, for effects not caused by a shot (a car destroyed by a crash smokes and burns too).</summary>
+        public static CombatFxPool Active { get; private set; }
+
         public static CombatFxPool Create(CombatFormProfile profile, Action<LaserImpact> onArrived)
         {
             var go = new GameObject("CombatFX");   // world space: bolts and marks do not ride with the car
             var pool = go.AddComponent<CombatFxPool>();
             pool.Init(profile, onArrived);
+            Active = pool;
             return pool;
         }
 
@@ -501,6 +505,7 @@ namespace VeyraCity.Gameplay
 
         void OnDestroy()
         {
+            if (Active == this) Active = null;
             Kill(boltMesh);
             Kill(discMesh);
             Kill(glowMat);

@@ -426,3 +426,4 @@ MonoBehaviour:
   Nitro: {fileID: 11400000, guid: f361175f3a617c244ab347f5d08f72fc, type: 2}
   CombatForm: {fileID: 11400000, guid: 41ca02379ebb68046aabb30216055307, type: 2}
   BodySettings: {fileID: 11400000, guid: 21c272d27ad2d534991ded677a82a6f1, type: 2}
+  Durability: {fileID: 11400000, guid: 9f6403a6559cfc743b442e1d8df948c9, type: 2}

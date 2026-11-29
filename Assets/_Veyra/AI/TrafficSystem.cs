@@ -271,8 +271,12 @@ namespace VeyraCity.AI
                 var car = tc;
                 lamps.Bind(() => car.Speed, () => car.Braking || car.Speed < 3f ? 1f : 0f, false);
             }
+            CarCreated?.Invoke(go);
             return tc;
         }
+
+        /// <summary>CB11: every new traffic car, once set up (GameFlow gives it a VehicleHealth; AI cannot reference Gameplay).</summary>
+        public Action<GameObject> CarCreated;
 
         void Recycle(TrafficCar c, bool pooled)
         {

@@ -87,6 +87,7 @@ namespace VeyraCity.Gameplay
                 while (!CellStreamer.Settled && Time.realtimeSinceStartup - s0 < 90f) yield return null;
             }
             if (gf.PlayerCar == null) { Finish(2, "no player car after entering free roam"); yield break; }
+            if (gf.PlayerHealth != null) gf.PlayerHealth.Restore(1e6f);   // CB11: these modes measure physics; 42 shunts must not wreck the car
             if (raceStarts > 0) yield return RaceStarts(raceStarts);
             if (shunt) yield return Shunt();
             if (rest) yield return TrafficRest();

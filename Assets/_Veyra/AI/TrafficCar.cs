@@ -595,6 +595,15 @@ namespace VeyraCity.AI
             return true;
         }
 
+        /// <summary>CB11: destroyed (its health ran out): out of its lane, panic-braking, pooled 10 s later; no lift.</summary>
+        public void Wreck()
+        {
+            if (Wrecked) return;
+            Wrecked = true;
+            if (!Crashed) Crash("destroyed");
+            crashedTime = 0f;
+        }
+
         float flinch, flinchTotal, swerveTarget, swerveNow;
         /// <summary>CB12: the driver is reacting to a weapon hit (braking, swerving away from the shot and back into the lane).</summary>
         public bool Flinching => flinch > 0f;

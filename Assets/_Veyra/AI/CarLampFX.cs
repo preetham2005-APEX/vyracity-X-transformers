@@ -31,6 +31,8 @@ namespace VeyraCity.AI
         public bool HasLamps => any;
         /// <summary>Real lights may be switched off by a budget (traffic gives them to its nearest few cars only).</summary>
         public bool RealLightsOn = true;
+        /// <summary>CB11: a destroyed car's lamps are out (glows, beams and real lights).</summary>
+        [System.NonSerialized] public bool Dead;
         public bool HasRealLights => headLight != null;
 
         /// <summary>
@@ -236,7 +238,7 @@ namespace VeyraCity.AI
                 // Headlights glow after dusk only; tail lamps glow at night and flare under braking day or night.
                 // iteration 4: stronger at chase distance (iteration 2 captures showed them too faint)
                 float k = head ? night * 1.4f : (night * 1.0f + b * (0.8f + 0.8f * night));
-                k *= vis;
+                k *= Dead ? 0f : vis;
                 glowRenderers[i].enabled = k > 0.01f;
                 if (!glowRenderers[i].enabled) { if (head && streaks[i] != null) streaks[i].enabled = false; continue; }
                 float size = head ? 0.75f : 0.6f + b * 0.2f;
@@ -269,10 +271,10 @@ namespace VeyraCity.AI
             }
             if (headLight != null)
             {
-                headLight.enabled = RealLightsOn && night > 0.05f;
+                headLight.enabled = RealLightsOn && !Dead && night > 0.05f;
                 headLight.intensity = 230f * night;   // iteration 6: 90 did not read on the road in the chase view
                 float tk = 0.9f * night + b * (1.2f + 2.4f * night);
-                tailLight.enabled = RealLightsOn && tk > 0.02f;
+                tailLight.enabled = RealLightsOn && !Dead && tk > 0.02f;
                 tailLight.intensity = tk;
             }
             for (int j = 0; j < 2; j++)
