@@ -33,6 +33,8 @@ namespace VeyraCity.EditorTools
             ("A22", 350f, 1, "R_DOWNTOWN_NIGHT seg 4 (0 + 350)"),
             ("H2", 30f, 1, "R_BRIDGES seg 4 start (spawn_off_road u 25, airborne u 32 after the drive surface)"),
             ("A22", 1852f, 1, "C2 validator: Regent Street Bridge step 0.55 m at s 1851.8 -> 1852.8 (drive surface)"),
+            ("A1", 2046f, 1, "S2 / BUG-187: collider ramp s 2041-2050, Unity (-69, 30, 602), about 0.9 m above the profile"),
+            ("A1", 2066f, 1, "S2 / BUG-187: after the ramp (where it ends)"),
         };
 
         [MenuItem("Veyra/Physics/Probe BUG-108 Wall Sites")]
