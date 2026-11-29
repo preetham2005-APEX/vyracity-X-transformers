@@ -1914,7 +1914,9 @@ namespace VeyraCity.Gameplay
             float[] diff = { 0.90f, 0.95f, 0.99f };
             float skillBase = def.AISkill * diff[Mathf.Clamp(save.Settings.Difficulty, 0, 2)] / 0.95f;
             var pool = new List<CarEntry>();
-            foreach (var c in db.Cars) pool.Add(c);
+            // S6: no placeholder box cars (catalog entries without a model: strata, volkhart, hammerhead, sovereign, vento) as rivals;
+            // they stay in the dealer and the garage until their models exist (BUG-189)
+            foreach (var c in db.Cars) if (c.Model != null) pool.Add(c);
             var playerStats = Upgrade.Evaluate(player.Definition);
             pool.Sort((a, b) => Mathf.Abs(Upgrade.Evaluate(a.Definition).Pi - playerStats.Pi).CompareTo(Mathf.Abs(Upgrade.Evaluate(b.Definition).Pi - playerStats.Pi)));
             for (int i = 0; i < n; i++)

@@ -18,12 +18,17 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
 
 - **CB13 committed** (2026-11-30): real projectiles with a leading auto-aim. Evidence `Logs/CB13/`.
 
-## Current card: CB14 — weapon rules (+ S6 right after, its own commit)
-Nothing started. `RaceDefinition.WeaponsAllowed` (default false); `GameFlow` keeps a `rivalCars` list bound to the weapon, a static
-`WeaponsLive(state, paused, menuOpen, race)` (true only in free roam, or in a race that allows weapons) and `SyncWeapons()` writing
-`VehicleCombatSystem.WeaponsFree` in `Update` and at the end of `StartRace`; test `WeaponsLive_OnlyInFreeRoamOrAllowedRaces`. Then S6:
-the rival pool in `StartRace` filters `c.Model != null` (strata, volkhart, hammerhead, sovereign, vento stay in the dealer), BUG_TRACKER
-entry for an art card. Then CB15 (turret follows `VehicleBodyLean`), S4, S5 (see the session-2 plan).
+- **CB15, CB14, S6 committed** (2026-11-30): turret leans with the body; weapons only in free roam or races that allow them; no box-car
+  rivals (BUG-189). Evidence `Logs/CB14/`.
+
+## Current card: S4 — make combat visible
+Nothing started. Order: CB16 (per-barrel recoil, head kick, heat glow, 0.9 m flash ≥ 3 frames, light ≥ 1.2 m ahead, all on the same
+frame from the same barrel), CB17 (camera-facing tracer replacing the 8 cm box: HDR core 0.15 m, glow 0.5 m, length = speed × 0.025 s,
+0.08 s trail, readable end-on; impacts by kind; ≤ 0.5 ms CPU / GPU), CAM-Q (`GameFlow` wires `PlayerDriverInput.LookBackHeld` →
+`ChaseCamera.LookBack`; Combat-Chase framing 2.4 m up / 7 m back while deployed; 0.4 s blends instead of cuts; per-car hood eye from the
+own colliders; `SettingsData.CameraMode`; camera tour hood view clean), CB19-Q (health + energy bars, weapon state, reticle + lock
+bracket, hit / kill markers, damage arcs, toasts to a top band with repeat merging). Details in the session-2 plan
+(`C:\Users\TALLA SHREYAS\.claude\plans\snuggly-floating-stroustrup.md`). Then S5 (road corridor audit, width proposal to the user).
 
 ## Deferred: S2 — remaining Phase-1 road defects
 What is left for "all three routes pass their driving rules":
