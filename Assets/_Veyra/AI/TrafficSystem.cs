@@ -121,6 +121,38 @@ namespace VeyraCity.AI
             float dt = Time.fixedDeltaTime;
             foreach (var c in cars) c.Step(dt, cars, PlayerCar);
             DetectNearMisses();
+            UpdateBubble(dt);
+        }
+
+        [Tooltip("P5: traffic within this distance of the driven car is a dynamic body (a hit has mass on both sides); back to kinematic beyond DemoteRadius")]
+        public float PromoteRadius = 28f, DemoteRadius = 40f;
+        float bubbleTimer;
+
+        /// <summary>
+        /// P5: a car still in its lane (not crashed) within 8 m of <paramref name="at"/> was touched in the last 0.5 s: a driver there is
+        /// held up by traffic (a queue, a car waiting to turn), not stuck (<c>StuckRecovery.HeldInTraffic</c>).
+        /// </summary>
+        public bool TouchingInLane(Vector3 at)
+        {
+            foreach (var c in cars)
+                if (!c.Crashed && c.TimeSinceContact < 0.5f && (c.transform.position - at).sqrMagnitude < 64f) return true;
+            return false;
+        }
+
+        /// <summary>Promotes the cars around the driven car to dynamic bodies and returns far, undisturbed ones to kinematic lane followers (hysteresis between the radii).</summary>
+        void UpdateBubble(float dt)
+        {
+            bubbleTimer -= dt;
+            if (bubbleTimer > 0f || PlayerCar == null) return;
+            bubbleTimer = 0.2f;
+            Vector3 focus = PlayerCar.transform.position;
+            foreach (var c in cars)
+            {
+                if (c.Crashed) continue;
+                float d2 = (c.transform.position - focus).sqrMagnitude;
+                if (!c.Dynamic) { if (d2 < PromoteRadius * PromoteRadius) c.Promote(); }
+                else if (d2 > DemoteRadius * DemoteRadius && c.TimeSinceContact > 3f) c.Demote();
+            }
         }
 
         void DetectNearMisses()
@@ -216,7 +248,7 @@ namespace VeyraCity.AI
             if (CarPrefabs != null && CarPrefabs.Length > 0)
             {
                 go = Instantiate(CarPrefabs[model >= 0 ? model % CarPrefabs.Length : UnityEngine.Random.Range(0, CarPrefabs.Length)], transform);
-                if (go.GetComponentInChildren<Collider>() == null) go.AddComponent<BoxCollider>().size = new Vector3(1.8f, 1.4f, 4.4f);
+                if (go.GetComponentInChildren<Collider>() == null) { var box = go.AddComponent<BoxCollider>(); box.size = new Vector3(1.8f, 1.4f, 4.4f); box.center = new Vector3(0f, 0.9f, 0f); }   // P5: sits on its wheels (the box was centred on the origin, half in the road)
             }
             else go = ProceduralCar.Build(transform, UnityEngine.Random.Range(0, 3));
             foreach (var col in go.GetComponentsInChildren<Collider>(true)) col.gameObject.layer = VeyraCity.Core.VeyraLayers.Vehicle;   // P1: wheels see the road, not this car
@@ -227,6 +259,7 @@ namespace VeyraCity.AI
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             VehicleBodySettings.Active.ApplySolver(rb);   // P3: slow depenetration, more solver iterations
+            if (go.GetComponent<RollingBody>() == null) go.AddComponent<RollingBody>();   // P5: wheels for when it is dynamic or crashed
             var tc = go.GetComponent<TrafficCar>();
             if (tc == null) tc = go.AddComponent<TrafficCar>();
             tc.Id = ++nextId;

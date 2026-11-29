@@ -31,8 +31,15 @@ namespace VeyraCity.AI
             new Color(0.10f, 0.18f, 0.38f), new Color(0.32f, 0.34f, 0.36f), new Color(0.55f, 0.48f, 0.36f), new Color(0.12f, 0.28f, 0.22f),
         };
 
-        struct Slot { public Vector3 Pos; public Vector3 Dir; public int Model; public Color Paint; }
+        struct Slot { public Vector3 Pos; public Vector3 Dir; public int Model; public Color Paint; public float Grade; }
         readonly List<Slot> slots = new List<Slot>();
+
+        /// <summary>QA (P5 rest test): the kerbside slots built so far, their direction and the road grade under them.</summary>
+        public bool Built => built;
+        public int SlotCount => slots.Count;
+        public Vector3 SlotPosition(int i) => slots[i].Pos;
+        public Vector3 SlotDirection(int i) => slots[i].Dir;
+        public float SlotGrade(int i) => slots[i].Grade;
         readonly Dictionary<long, List<int>> grid = new Dictionary<long, List<int>>();
         readonly Dictionary<int, GameObject> live = new Dictionary<int, GameObject>();
         readonly Dictionary<int, Stack<GameObject>> pools = new Dictionary<int, Stack<GameObject>>();
@@ -84,7 +91,7 @@ namespace VeyraCity.AI
                         if (NearJunction(pos, right * side, t, r)) continue;
                         var dir = side > 0 ? t : -t;                        // right-hand traffic: parked with the flow
                         int idx = slots.Count;
-                        slots.Add(new Slot { Pos = pos, Dir = new Vector3(dir.x, 0f, dir.z).normalized, Model = rng.Next(Prefabs.Length), Paint = Paints[rng.Next(Paints.Length)] });
+                        slots.Add(new Slot { Pos = pos, Dir = new Vector3(dir.x, 0f, dir.z).normalized, Model = rng.Next(Prefabs.Length), Paint = Paints[rng.Next(Paints.Length)], Grade = grade });
                         long key = Key(Mathf.FloorToInt(pos.x / Cell), Mathf.FloorToInt(pos.z / Cell));
                         if (!grid.TryGetValue(key, out var list)) grid[key] = list = new List<int>();
                         list.Add(idx);
@@ -136,6 +143,7 @@ namespace VeyraCity.AI
             if (timer > 0f) return;
             timer = 0.12f;   // iteration 9: small batches often instead of everything every 0.4 s (streaming hitches)
             Vector3 focus = Player.transform.position;
+            UpdateBubble(focus);
             // recycle far cars
             gone.Clear();
             foreach (var kv in live)
@@ -173,11 +181,46 @@ namespace VeyraCity.AI
             }
         }
 
+        [Tooltip("P5: a parked car within this distance of the driven car is a dynamic body held by its parking brake (a hit moves it, mass on both sides); undisturbed ones go back beyond DemoteRadius")]
+        public float PromoteRadius = 26f, DemoteRadius = 38f;
+
+        /// <summary>Makes the parked cars around the driven car dynamic (parking brake on) and returns far cars that were not moved to kinematic.</summary>
+        void UpdateBubble(Vector3 focus)
+        {
+            foreach (var kv in live)
+            {
+                var go = kv.Value;
+                if (go == null) continue;
+                var body = go.GetComponent<Rigidbody>();
+                float d2 = (go.transform.position - focus).sqrMagnitude;
+                if (body.isKinematic)
+                {
+                    if (d2 < PromoteRadius * PromoteRadius) { body.isKinematic = false; var rolling = go.GetComponent<RollingBody>(); if (rolling != null) rolling.Brake = 1f; }
+                }
+                else if (d2 > DemoteRadius * DemoteRadius)
+                {
+                    // back to a kinematic car only when it was not moved: still in its slot (within 15 cm, 3 degrees) and at rest
+                    var sl = slots[kv.Key];
+                    var flat = go.transform.position - sl.Pos; flat.y = 0f;
+                    if (flat.sqrMagnitude < 0.15f * 0.15f && body.linearVelocity.sqrMagnitude < 0.01f && Vector3.Angle(go.transform.forward, sl.Dir) < 3f)
+                    {
+                        body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; body.isKinematic = true;
+                    }
+                }
+            }
+        }
+
         readonly List<int> gone = new List<int>();
         readonly List<(float d2, int idx)> want = new List<(float, int)>();
 
         /// <summary>QA scenarios (P0): one parked car at an exact place (the caller destroys it; the system does not track it).</summary>
-        public GameObject SpawnQa(Vector3 position, Vector3 forward) => Spawn(new Slot { Pos = position, Dir = forward, Model = 0, Paint = new Color(0.55f, 0.1f, 0.1f) });
+        public GameObject SpawnQa(Vector3 position, Vector3 forward)
+        {
+            var go = Spawn(new Slot { Pos = position, Dir = forward, Model = 0, Paint = new Color(0.55f, 0.1f, 0.1f) });
+            // a test car is not in `live`, so the bubble never sees it: it is as the game would have it with a driven car in range (dynamic, parking brake on)
+            go.GetComponent<Rigidbody>().isKinematic = false;
+            return go;
+        }
 
         GameObject Spawn(Slot sl)
         {
@@ -187,8 +230,9 @@ namespace VeyraCity.AI
             else
             {
                 go = Instantiate(Prefabs[sl.Model], transform);
-                if (go.GetComponentInChildren<Collider>() == null) go.AddComponent<BoxCollider>().size = new Vector3(1.8f, 1.4f, 4.4f);
+                if (go.GetComponentInChildren<Collider>() == null) { var box = go.AddComponent<BoxCollider>(); box.size = new Vector3(1.8f, 1.4f, 4.4f); box.center = new Vector3(0f, 0.9f, 0f); }   // P5: sits on its wheels
                 foreach (var col in go.GetComponentsInChildren<Collider>(true)) col.gameObject.layer = VeyraCity.Core.VeyraLayers.Vehicle;   // P1: wheels see the road, not this car
+                if (go.GetComponent<RollingBody>() == null) go.AddComponent<RollingBody>().Brake = 1f;   // P5: wheels and a parking brake for when it is dynamic
                 var rb = go.GetComponent<Rigidbody>();
                 if (rb == null) rb = go.AddComponent<Rigidbody>();
                 rb.mass = 1350f;
@@ -197,9 +241,10 @@ namespace VeyraCity.AI
                 go.AddComponent<ParkedCar>();
             }
             var body = go.GetComponent<Rigidbody>();
+            if (!body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }   // a kinematic body takes no velocity (it warned on every reuse)
             body.isKinematic = true;
-            body.linearVelocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
+            var rollingBody = go.GetComponent<RollingBody>();
+            if (rollingBody != null) rollingBody.Brake = 1f;
             Vector3 p = sl.Pos;
             p.y = WorldData.GroundHeight(p + Vector3.up * 3f, p.y) + 0.02f;
             go.transform.SetPositionAndRotation(p, Quaternion.LookRotation(sl.Dir, Vector3.up));

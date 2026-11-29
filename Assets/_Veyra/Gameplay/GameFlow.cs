@@ -128,7 +128,7 @@ namespace VeyraCity.Gameplay
             foreach (var arg in a)
             {
                 // Automated verification runs must keep ticking without focus and keep the window size they were given.
-                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg.StartsWith("-veyraCombatTest") || arg == "-veyraRaceStartTest" || arg == "-veyraShuntTest" || arg == "-veyraCameraTour" || arg == "-autotest") { automated = true; Application.runInBackground = true; }
+                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg.StartsWith("-veyraCombatTest") || arg == "-veyraRaceStartTest" || arg == "-veyraShuntTest" || arg == "-veyraCameraTour" || arg == "-veyraTrafficRestTest" || arg == "-autotest") { automated = true; Application.runInBackground = true; }
                 if (arg.StartsWith("-screen-")) keepDisplay = true;
             }
             cam = chaseCamera != null ? chaseCamera.GetComponent<Camera>() : Camera.main;
@@ -335,10 +335,17 @@ namespace VeyraCity.Gameplay
             // P1 (round 3): managed allocations per frame (the audit measured 14.7 KB/frame after round 2, 3.3 in V0)
             var gcRec = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Memory, "GC Allocated In Frame");
             long gcSum = 0, gcOnSum = 0, gcOffSum = 0; int gcN = 0, gcOnN = 0, gcOffN = 0;
+            // P5: "bubble" = the dynamic bodies around the driven car; off empties it (radius 0: every undisturbed car goes kinematic within 0.2 s)
+            float tPromote = traffic != null ? traffic.PromoteRadius : 0f, tDemote = traffic != null ? traffic.DemoteRadius : 0f;
+            float pPromote = parkedSys != null ? parkedSys.PromoteRadius : 0f, pDemote = parkedSys != null ? parkedSys.DemoteRadius : 0f;
             void SetFeature(bool on)
             {
                 switch (abFeature)
                 {
+                    case "bubble":
+                        if (traffic != null) { traffic.PromoteRadius = on ? tPromote : 0f; traffic.DemoteRadius = on ? tDemote : 0f; }
+                        if (parkedSys != null) { parkedSys.PromoteRadius = on ? pPromote : 0f; parkedSys.DemoteRadius = on ? pDemote : 0f; }
+                        break;
                     case "peds": if (pedsSys != null) pedsSys.gameObject.SetActive(on); break;
                     case "trees": if (treesSys != null) treesSys.enabled = on; break;
                     case "parked": if (parkedSys != null) parkedSys.gameObject.SetActive(on); break;
@@ -1279,7 +1286,8 @@ namespace VeyraCity.Gameplay
             // P4: a stuck player car gets a "hold R" prompt, then a placed reset; never a nudge, never counted on the race grid or in the countdown
             playerStuck = player.gameObject.AddComponent<StuckRecovery>();
             playerStuck.Bind(player);
-            playerStuck.Suspended = () => race != null && (race.State == RaceSession.Phase.Grid || race.State == RaceSession.Phase.Countdown);
+            playerStuck.Suspended = () => Current == State.Race && race != null && (race.State == RaceSession.Phase.Grid || race.State == RaceSession.Phase.Countdown);   // only in a real race: the free-roam autopilot demo leaves the session in Grid for ever (Setup without a countdown)
+            playerStuck.HeldInTraffic = () => traffic != null && player != null && traffic.TouchingInLane(player.transform.position);   // P5: queued behind a stopped car is not stuck
             playerStuck.Recovered += (sr, why) => { if (chaseCamera != null) chaseCamera.Cut(); if (hud != null) hud.ShowToast("RECOVERED TO THE ROAD", UIKit.Amber, 1.6f); };
             player.FlipResetRequested += _ => { if (playerStuck != null) playerStuck.PlaceOnRoad("flipped"); };   // the upright assist failed
             if (activities != null) { activities.Player = player; activities.Hud = hud; activities.Save = () => save; activities.Persist = () => { if (string.IsNullOrEmpty(iterShotDir)) SaveSystem.Save(save); }; }   // captures never write the profile

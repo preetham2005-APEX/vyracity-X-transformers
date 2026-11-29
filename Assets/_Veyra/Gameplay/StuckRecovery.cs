@@ -11,8 +11,9 @@ namespace VeyraCity.Gameplay
     /// A stuck car can always get back on the road, without being thrown (P4; the old rule nudged the car 2.6 m/s up and 3.2 m/s
     /// sideways after 2.5 s of throttle without progress, which launched every player who revved on the race grid).
     /// <list type="bullet">
-    /// <item><b>Stuck</b> means: the driver is pushing (throttle held with no brake or handbrake, or a reverse request) and the car stays
-    /// slower than <see cref="StuckSpeed"/> and moves less than <see cref="ProgressMetres"/> for the whole window. With nothing else holding
+    /// <item><b>Stuck</b> means: the driver keeps pushing (throttle held with no brake or handbrake, or a reverse request) and the car stays
+    /// within <see cref="ProgressMetres"/> of where the window began, below <see cref="FreeSpeed"/>, for the whole window; a wedged AI car
+    /// that wiggles back and forth counts (its net movement is nil). With nothing else holding
     /// the car (no brake, no handbrake, not the grid) the only reason left is that something blocks it, so no wheel-spin evidence is
     /// required: measured (StuckRecoveryTests): a Kite pushing a wall at full throttle does not spin its wheels (0.1 m/s at the tyre).
     /// Brake or handbrake held (a burnout, a deliberate stop) and the race grid and countdown (<see cref="Suspended"/>) are never stuck.</item>
@@ -27,13 +28,18 @@ namespace VeyraCity.Gameplay
     {
         [Tooltip("Seconds pushing without progress before the HUD asks the player to hold R")] public float PromptSeconds = 4f;
         [Tooltip("Seconds pushing without progress before the car is placed back on the road by itself")] public float AutoResetSeconds = 10f;
-        [Tooltip("Below this speed (m/s) the car may be stuck")] public float StuckSpeed = 1.5f;
-        [Tooltip("Less progress than this (m) counts as none")] public float ProgressMetres = 1f;
+        [Tooltip("Above this speed (m/s) the car is moving freely and is never stuck")] public float FreeSpeed = 6f;
+        [Tooltip("Less net movement than this (m) over the window counts as no progress (wiggling free and back stays inside it)")] public float ProgressMetres = 3f;
         [Tooltip("How far to look for a road, m")] public float RoadSearch = 480f;
         [Tooltip("After a placement the car passes through nearby cars for this many seconds, so it is not placed inside one")] public float GhostSeconds = 1.5f;
 
         /// <summary>True while the stuck rule must not count (the race grid and countdown, where holding the throttle is the point).</summary>
         public Func<bool> Suspended;
+        /// <summary>
+        /// True while the car is held up by traffic it is touching (P5: queued behind a stopped car with the throttle held). The prompt
+        /// may still show, but the car is never placed by itself: the queue moves on, and holding R still works.
+        /// </summary>
+        public Func<bool> HeldInTraffic;
         /// <summary>Raised when the prompt appears (true) or goes (false).</summary>
         public event Action<StuckRecovery, bool> PromptChanged;
         /// <summary>Raised after a placement with its reason ("auto", "reset key", "flipped"): HUD toast, camera cut, telemetry, tests.</summary>
@@ -54,8 +60,8 @@ namespace VeyraCity.Gameplay
         public static bool IsPushing(in VehicleControls c)
         {
             if (c.Handbrake > 0.1f) return false;
-            if (c.WantsReverse) return c.Brake > 0.4f;
-            return c.Throttle > 0.4f && c.Brake < 0.1f;
+            // the processed controls drive in reverse with the throttle and the reverse flag (brake 0); a raw intent holds the brake at a standstill
+            return (c.Throttle > 0.4f && c.Brake < 0.1f) || (c.WantsReverse && c.Brake > 0.4f);
         }
 
         void FixedUpdate() => Tick(Time.fixedDeltaTime);
@@ -66,9 +72,11 @@ namespace VeyraCity.Gameplay
             if (car == null || !car.IsInitialised) return;
             if (Suspended != null && Suspended()) { Clear(car.transform.position); return; }
             Vector3 p = car.transform.position;
-            if (!IsPushing(car.Controls) || car.State.Speed > StuckSpeed) { Clear(p); return; }
-            if ((p - anchor).sqrMagnitude > ProgressMetres * ProgressMetres) { Clear(p); return; }
-            timer += dt;
+            // Net progress, not speed: a wedged AI car wiggles (reverse, forward, reverse) and was never still for a whole window.
+            // Moving freely (fast, or more than ProgressMetres from where the window began) clears it; a gap in the pushing (the turn
+            // between reverse and forward) only slows the clock.
+            if (car.State.Speed > FreeSpeed || (p - anchor).sqrMagnitude > ProgressMetres * ProgressMetres) { Clear(p); return; }
+            if (IsPushing(car.Controls)) timer += dt; else timer = Mathf.Max(0f, timer - 2f * dt);
             if (timer >= PromptSeconds && !PromptActive)
             {
                 PromptActive = true;
@@ -76,7 +84,7 @@ namespace VeyraCity.Gameplay
                 if (VehicleEventLog.Enabled) VehicleEventLog.Event("stuck_prompt", car.name, p, $"after {timer:0.0} s: throttle {car.Controls.Throttle:0.00}, brake {car.Controls.Brake:0.00}, {car.State.GroundedWheels} wheels down");
                 PromptChanged?.Invoke(this, true);
             }
-            if (timer >= AutoResetSeconds) PlaceOnRoad("auto");
+            if (timer >= AutoResetSeconds && (HeldInTraffic == null || !HeldInTraffic())) PlaceOnRoad("auto");
         }
 
         void Update()

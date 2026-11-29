@@ -4,8 +4,9 @@
 - Quality bar: AAA open world (GTA V realism by day; Cyberpunk-style neon at night in Neon Mile and Downtown). All content original: no ripped or copied assets, names, logos, music, UI or map layouts from other games.
 - Unity 6.6 (6000.6.8f1), URP, Forward+, Linear colour, HDR. Packages: Cinemachine 3, Input System, Splines, Addressables, AI Navigation, glTFast, Terrain Tools, ProBuilder (blockouts only), Mathematics, Burst, Collections, Recorder, Memory Profiler.
 - Target: PC RTX 4070, 1440p, 60+ FPS (frame time p99 ≤ 16.6 ms, no hitch > 50 ms). Android is a later port (Low/Mid tiers).
+- Measurement machine (what every number in Logs/ is measured on): laptop with RTX 3050 Laptop 4 GB, i5-12450H, 16 GB RAM, on AC power. Run one heavy process at a time (Editor batch, build or player).
 ## Paths
-- Unity project E:\VeyraCity. Design repo E:\PROJECT BANGERRR (read-only reference, do not edit).
+- Unity project D:\VeyraCity. Design repo PROJECT BANGERRR (read-only reference, do not edit; it is not on this PC).
 - Keep the existing folder layout. Existing: Assets/_Veyra/World (runtime world code, e.g. WorldEnvironment.cs), Assets/_Veyra/Editor (CityBuilder.cs and tools), Assets/_Veyra/Scenes/VeyraCity.unity.
 - New content goes to: Assets/_Veyra/Data (CSV/JSON TextAssets), Assets/_Veyra/World/Generated/Materials (material library), Assets/_Veyra/Art/{Materials,Textures,Models,Prefabs,Shaders,VFX,Terrain}, Assets/_Veyra/Art/World/Chunks (processed map chunks), Assets/_Veyra/Scenes/{Cells,Test}.
 - Outside Assets: Tools/Blender (Python), ArtSource/Downloads (raw third-party downloads + licence files), ArtSource/Blender (.blend sources), ArtSource/VeyraData (terrain RAW tiles), Docs, Logs, Builds, Screenshots.
@@ -44,17 +45,17 @@
 
 ---
 
-## Kept from the previous CLAUDE.md (E:\PROJECT BANGERRR\CLAUDE.md)
+## Kept from the previous CLAUDE.md (the design repo's CLAUDE.md)
 These earlier rules stay in force because nothing above contradicts them. Where the old file conflicted with the rules above, the rules above win; those conflicts are listed at the end.
 
 ### Platform and engine
 - Windows PC (x64), keyboard and gamepad from day one.
 - IL2CPP for release builds, Mono for iteration.
 - Upgrade to Unity 6.7 LTS only at a milestone boundary, on a Git branch. Never upgrade mid-milestone.
-- Everything for this project stays on E: (files, caches, builds, temp output; set TEMP/TMP to E:\Temp for Unity and Blender jobs). The Unity project must never live inside OneDrive.
+- Everything for this project stays on D: (files, caches, builds, temp output; set TEMP/TMP to D:\Temp for Unity and Blender jobs, as `Tools/veyra_paths.cmd` does). The Unity project must never live inside OneDrive.
 
 ### Reference documents (design repo, read-only)
-GAME_DESIGN_DOCUMENT, TECHNICAL_ARCHITECTURE, VEHICLE_HANDLING_SPEC, NITRO_BALANCE_SPEC, INPUT_AND_ACCESSIBILITY_SPEC, RACE_RULES_SPEC and VEHICLE_ASSET_PIPELINE are in E:\PROJECT BANGERRR\Docs. The world data is in E:\PROJECT BANGERRR\VEYRA_CITY_WORLD_DESIGN.
+GAME_DESIGN_DOCUMENT, TECHNICAL_ARCHITECTURE, VEHICLE_HANDLING_SPEC, NITRO_BALANCE_SPEC, INPUT_AND_ACCESSIBILITY_SPEC, RACE_RULES_SPEC and VEHICLE_ASSET_PIPELINE are in the design repo's Docs folder. The world data is in its VEYRA_CITY_WORLD_DESIGN folder. The design repo is not on this PC.
 
 ### Toolchain
 - Unity CLI and MCP (`unity`), Blender MCP on TCP 9876, headless Blender, git and gh.
@@ -88,6 +89,6 @@ GAME_DESIGN_DOCUMENT, TECHNICAL_ARCHITECTURE, VEHICLE_HANDLING_SPEC, NITRO_BALAN
 
 ### Conflicts resolved in favour of the rules above
 - **Framerate:** "stable 60 FPS on recommended hardware" → 1440p on an RTX 4070, p99 ≤ 16.6 ms, no hitch > 50 ms.
-- **Design repo:** "design, assets and documentation repository" → read-only reference. Status docs now live in E:\VeyraCity\Docs.
+- **Design repo:** "design, assets and documentation repository" → read-only reference. Status docs now live in D:\VeyraCity\Docs.
 - **Blender export axes:** "−Z forward, Y up, apply unit" as the fixed export → VC_Unity_Prop and VC_Unity_World, as confirmed by the S4 round-trip test. The old setting was only validated for one local-pivot vehicle (Arden Kite, Phase 2).
 - **Collision prefixes:** only UCX_ and UBX_ before → COL_ (non-convex) added; UCX_ is convex.

@@ -25,6 +25,8 @@ namespace VeyraCity.Gameplay
     /// and 0 / 30 / 60 / 90 degrees on the Falcon Airfield runway; logs vertical speed, body rise, lifted time and wheel contacts on bodies.</item>
     /// <item><c>-veyraCameraTour</c>: every camera mode on every catalog car in a street and on the runway; a contact sheet per
     /// site, and every frame the camera is inside a static collider or within 0.2 m of its own car.</item>
+    /// <item><c>-veyraTrafficRestTest</c> (P5): 60 s beside the parked cars of the steepest and of a flat kerbside slot with the
+    /// bubble active (no creep, no jitter), then 12 s of half throttle queued behind a stopped traffic car (no automatic placement).</item>
     /// </list>
     /// Common: <c>-veyraQaDir dir</c> (default Logs/QA beside the build), <c>-veyraQaStrict</c>. The scenarios switch the
     /// <see cref="VehicleEventLog"/> on; their numbers are the baseline the physics cards (P1-P7) are judged against.
@@ -43,7 +45,7 @@ namespace VeyraCity.Gameplay
         public static void Install(GameFlow flow, string[] args)
         {
             int raceStarts = 0;
-            bool shunt = false, tour = false, strict = false;
+            bool shunt = false, tour = false, rest = false, strict = false;
             string dir = null;
             for (int i = 0; i < args.Length; i++)
             {
@@ -53,20 +55,21 @@ namespace VeyraCity.Gameplay
                     case "-veyraRaceStartTest": raceStarts = int.TryParse(next, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? Mathf.Clamp(n, 1, 500) : 5; break;
                     case "-veyraShuntTest": shunt = true; break;
                     case "-veyraCameraTour": tour = true; break;
+                    case "-veyraTrafficRestTest": rest = true; break;
                     case "-veyraQaStrict": strict = true; break;
                     case "-veyraQaDir": if (next != null) dir = next; break;
                 }
             }
-            if (raceStarts == 0 && !shunt && !tour) return;
+            if (raceStarts == 0 && !shunt && !tour && !rest) return;
             var q = flow.gameObject.AddComponent<QaScenarios>();
             q.gf = flow;
             q.strict = strict;
             q.dir = dir ?? Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Logs", "QA");
-            q.StartCoroutine(q.Run(raceStarts, shunt, tour));
+            q.StartCoroutine(q.Run(raceStarts, shunt, tour, rest));
         }
 
         // ------------------------------------------------------------------ plumbing
-        IEnumerator Run(int raceStarts, bool shunt, bool tour)
+        IEnumerator Run(int raceStarts, bool shunt, bool tour, bool rest)
         {
             Directory.CreateDirectory(dir);
             VehicleEventLog.Enable();
@@ -74,7 +77,7 @@ namespace VeyraCity.Gameplay
             Application.logMessageReceived += OnLog;
             StartCoroutine(Watchdog());
             while (gf.Current == GameFlow.State.Boot) yield return null;
-            Say($"start: raceStarts={raceStarts} shunt={shunt} cameraTour={tour} dir={dir}");
+            Say($"start: raceStarts={raceStarts} shunt={shunt} cameraTour={tour} trafficRest={rest} dir={dir}");
             gf.BeginAutomatedFreeRoam(12f);
             yield return null;
             yield return null;
@@ -86,6 +89,7 @@ namespace VeyraCity.Gameplay
             if (gf.PlayerCar == null) { Finish(2, "no player car after entering free roam"); yield break; }
             if (raceStarts > 0) yield return RaceStarts(raceStarts);
             if (shunt) yield return Shunt();
+            if (rest) yield return TrafficRest();
             if (tour) yield return CameraTour();
             Finish(strict && failed > 0 ? 1 : 0, null);
         }
@@ -222,6 +226,48 @@ namespace VeyraCity.Gameplay
         {
             public bool Contact;
             public float ContactY, MaxVy, Rise, Lifted, MaxContactDv, MaxStepDvy, TargetMaxVy, TargetRise, TargetY0;
+            public int Wheels, Air;
+
+            public void Reset()
+            {
+                Contact = false;
+                ContactY = MaxVy = Rise = Lifted = MaxContactDv = MaxStepDvy = TargetMaxVy = TargetRise = 0f;
+                Wheels = Air = 0;
+            }
+        }
+
+        /// <summary>
+        /// Watches one shunt from the step after the start to 3 s after the first contact (8 s at most) and fills <paramref name="run"/>;
+        /// <paramref name="beforeContact"/> runs every step until the contact (the junction case samples its target there).
+        /// </summary>
+        IEnumerator MeasureShunt(VehicleController car, Rigidbody targetBody, ShuntRun run, Action beforeContact = null)
+        {
+            yield return new WaitForFixedUpdate();
+            int wheels0 = VehicleEventLog.Count("wheel_on_body", car.name), air0 = VehicleEventLog.Count("airborne_start", car.name);
+            float tStart = Time.time, tContactSeen = -1f;
+            Vector3 prevV = car.Body.linearVelocity;
+            while (Time.time - tStart < 8f && (tContactSeen < 0f || Time.time - tContactSeen < 3f))
+            {
+                yield return new WaitForFixedUpdate();
+                var rb = car.Body;
+                if (!run.Contact) beforeContact?.Invoke();
+                if (run.Contact && tContactSeen < 0f) tContactSeen = Time.time;
+                if (run.Contact)
+                {
+                    run.MaxVy = Mathf.Max(run.MaxVy, Mathf.Abs(rb.linearVelocity.y));
+                    run.Rise = Mathf.Max(run.Rise, rb.position.y - run.ContactY);
+                    if (car.State.GroundedWheels <= 2) run.Lifted += Time.fixedDeltaTime;
+                    run.MaxStepDvy = Mathf.Max(run.MaxStepDvy, Mathf.Abs(rb.linearVelocity.y - prevV.y));
+                    if (targetBody != null)
+                    {
+                        run.TargetMaxVy = Mathf.Max(run.TargetMaxVy, Mathf.Abs(targetBody.linearVelocity.y));
+                        run.TargetRise = Mathf.Max(run.TargetRise, targetBody.position.y - run.TargetY0);
+                    }
+                }
+                prevV = rb.linearVelocity;
+            }
+            run.Wheels = VehicleEventLog.Count("wheel_on_body", car.name) - wheels0;
+            run.Air = VehicleEventLog.Count("airborne_start", car.name) - air0;
         }
 
         IEnumerator Shunt()
@@ -239,12 +285,20 @@ namespace VeyraCity.Gameplay
 
             var run = new ShuntRun();
             float wantKmh = 0f;
+            Rigidbody aimAt = null;
             var driver = new ScriptedDriver { Vehicle = car };
             driver.Policy = veh =>
             {
                 var intent = new DriverIntent();
                 // hold the test speed until the first contact, then coast: the shunt is the contact, not a throttle input
                 if (!run.Contact) intent.Throttle = Mathf.Clamp01((wantKmh / 3.6f - veh.State.Speed) * 0.3f + 0.12f);
+                // the junction case steers at its target (a car on its junction curve); the runway runs drive straight
+                if (aimAt != null && !run.Contact)
+                {
+                    Vector3 to = aimAt.position - veh.transform.position, fwd = veh.transform.forward;
+                    to.y = 0f; fwd.y = 0f;
+                    intent.Steer = Mathf.Clamp(Vector3.SignedAngle(fwd, to, Vector3.up) / 20f, -1f, 1f);
+                }
                 return intent;
             };
             gf.PlayerDriver.Bind(car, driver, db.Casual);
@@ -263,14 +317,25 @@ namespace VeyraCity.Gameplay
                 foreach (float kmh in new[] { 20f, 40f, 70f })
                     foreach (float angle in new[] { 0f, 30f, 60f, 90f })
                     {
-                        run.Contact = false; run.ContactY = 0f; run.MaxVy = run.Rise = run.Lifted = run.MaxContactDv = run.MaxStepDvy = run.TargetMaxVy = run.TargetRise = 0f;
+                        run.Reset();
                         wantKmh = kmh;
                         float v = kmh / 3.6f;
                         // the player starts D metres from the impact point I, heading b = the target's heading turned by `angle`
                         Vector3 b = Quaternion.AngleAxis(angle, Vector3.up) * along;
                         float d = Mathf.Max(10f, v * 0.9f + 4f);
                         if (angle > 1f) d = Mathf.Min(d, 16f / Mathf.Sin(angle * Mathf.Deg2Rad));
+                        // the traffic target starts behind the pad too (15 km/h, timed to reach it with the player): keep the two cars
+                        // 8 m apart at the start. At 20 km/h, 0 deg the old timing put the player 2.5 m behind the target's centre,
+                        // inside it, and the run measured the depenetration, not the shunt.
+                        if (kind == Target.Traffic)
+                            for (int k = 0; k < 20 && (along * (15f / 3.6f) * d / v - b * d).magnitude < 8f; k++) d += 4f;
                         float tContact = d / v;
+                        // the last run left the player near the pad, where this target spawns: park it well away first, so the two
+                        // never touch before the run starts
+                        Vector3 park = pad + along * 120f;
+                        park.y = Ground(park) + 0.45f;
+                        car.ResetTo(park, Quaternion.LookRotation(along, Vector3.up));
+                        yield return new WaitForFixedUpdate();
                         Vector3 spot = pad;
                         Rigidbody targetBody = null;
                         GameObject targetRoot = null;
@@ -304,30 +369,9 @@ namespace VeyraCity.Gameplay
                         start.y = Ground(start) + 0.45f;
                         car.ResetTo(start, Quaternion.LookRotation(b, Vector3.up));
                         car.ForceForwardSpeed(v);
-                        yield return new WaitForFixedUpdate();
-                        int wheels0 = VehicleEventLog.Count("wheel_on_body", car.name), air0 = VehicleEventLog.Count("airborne_start", car.name);
-                        float tStart = Time.time, tContactSeen = -1f;
-                        Vector3 prevV = car.Body.linearVelocity;
-                        while (Time.time - tStart < 8f && (tContactSeen < 0f || Time.time - tContactSeen < 3f))
-                        {
-                            yield return new WaitForFixedUpdate();
-                            var rb = car.Body;
-                            if (run.Contact && tContactSeen < 0f) tContactSeen = Time.time;
-                            if (run.Contact)
-                            {
-                                run.MaxVy = Mathf.Max(run.MaxVy, Mathf.Abs(rb.linearVelocity.y));
-                                run.Rise = Mathf.Max(run.Rise, rb.position.y - run.ContactY);
-                                if (car.State.GroundedWheels <= 2) run.Lifted += Time.fixedDeltaTime;
-                                run.MaxStepDvy = Mathf.Max(run.MaxStepDvy, Mathf.Abs(rb.linearVelocity.y - prevV.y));
-                                if (targetBody != null)
-                                {
-                                    run.TargetMaxVy = Mathf.Max(run.TargetMaxVy, Mathf.Abs(targetBody.linearVelocity.y));
-                                    run.TargetRise = Mathf.Max(run.TargetRise, targetBody.position.y - run.TargetY0);
-                                }
-                            }
-                            prevV = rb.linearVelocity;
-                        }
-                        int wheels = VehicleEventLog.Count("wheel_on_body", car.name) - wheels0, air = VehicleEventLog.Count("airborne_start", car.name) - air0;
+                        run.Reset();   // a touch during the placements is not the shunt
+                        yield return MeasureShunt(car, targetBody, run);
+                        int wheels = run.Wheels, air = run.Air;
                         Say($"shunt {kind} {kmh:0} km/h {angle:0} deg: contact {run.Contact}, max |vy| {F(run.MaxVy)} m/s, rise {F(run.Rise)} m, lifted {F(run.Lifted)} s, wheel contacts on bodies {wheels}, contact dv {F(run.MaxContactDv)} m/s, max step dvy {F(run.MaxStepDvy)} m/s, target max |vy| {F(run.TargetMaxVy)} m/s, target rise {F(run.TargetRise)} m, airborne {air}");
                         csv.AppendLine($"{kind},{kmh:0},{angle:0},{run.Contact},{F(run.MaxVy)},{F(run.Rise)},{F(run.Lifted)},{wheels},{F(run.MaxContactDv)},{F(run.MaxStepDvy)},{F(run.TargetMaxVy)},{F(run.TargetRise)},{air}");
                         runs++;
@@ -341,12 +385,261 @@ namespace VeyraCity.Gameplay
                         if (targetRoot != null) Destroy(targetRoot);
                         yield return new WaitForSeconds(0.3f);
                     }
+            // P5 review, the junction case: a traffic car on its junction curve (crawling along it at 0.5 m/s), hit from behind at
+            // 20 / 40 / 70 km/h by a player that steers at it. First with the curve kinematic (the first P5 draft: reported, not
+            // judged), then dynamic (judged with the limits below, together with the runway runs).
+            int junctionRuns = 0, junctionOnCurve = 0, junctionDrives = 0, junctionDrivesOk = 0;
+            if (FindJunction(car.transform.position, out var jRoad))
+            {
+                Vector3 jEnd = jRoad.Path.PositionAt(jRoad.Path.Length), jTan = jRoad.Path.TangentAt(jRoad.Path.Length - 2f);
+                jTan.y = 0f; jTan.Normalize();
+                // where the player waits while each target spawns: 60 m back along the road (the last run left it at the junction,
+                // and a touch there marked the next run as in contact before it began)
+                Vector3 jPark = jEnd - jTan * 60f + new Vector3(jTan.z, 0f, -jTan.x) * jRoad.LaneOffset(0);
+                yield return CellStreamer.WaitUntilReady(jEnd, 700f);
+                jPark.y = GroundNear(jPark) + 0.45f;
+                Say($"shunt junction: road {jRoad.Data.id} ({jRoad.Data.cls}) at its end s={jRoad.Path.Length:0}");
+                foreach (bool dynamicJunctions in new[] { false, true })
+                {
+                    TrafficCar.DynamicJunctions = dynamicJunctions;
+                    string label = dynamicJunctions ? "Junction" : "JunctionKinematic";
+                    foreach (float kmh in new[] { 20f, 40f, 70f })
+                    {
+                        wantKmh = kmh;
+                        float v = kmh / 3.6f;
+                        car.ResetTo(jPark, Quaternion.LookRotation(jTan, Vector3.up));
+                        yield return new WaitForFixedUpdate();
+                        UnityEngine.Random.InitState(4242 + (int)kmh);   // BeginTurn picks the same continuation on every run
+                        var tc = traffic.SpawnQa(jRoad, jRoad.Path.Length - 0.5f, 1, jRoad.LaneOffset(0), 0.5f, runs);
+                        var targetBody = tc.GetComponent<Rigidbody>();
+                        for (int k = 0; k < 100 && !tc.Turning && !tc.Expired; k++) yield return new WaitForFixedUpdate();
+                        if (!tc.Turning) { Say($"shunt {label} {kmh:0} km/h: the target did not start a junction curve, skipped"); failed++; traffic.Clear(); continue; }
+                        run.TargetY0 = targetBody.position.y;
+                        Vector3 b = tc.Forward; b.y = 0f; b.Normalize();
+                        Vector3 start = targetBody.position - b * Mathf.Max(10f, v * 0.9f + 4f);
+                        start.y = GroundNear(start) + 0.45f;
+                        car.ResetTo(start, Quaternion.LookRotation(b, Vector3.up));
+                        car.ForceForwardSpeed(v);
+                        run.Reset();   // a touch during the placements is not the shunt
+                        aimAt = targetBody;
+                        bool onCurve = false, wasDynamic = false;
+                        yield return MeasureShunt(car, targetBody, run, () => { onCurve = tc.Turning; wasDynamic = tc.Dynamic; });
+                        aimAt = null;
+                        Say($"shunt {label} {kmh:0} km/h: contact {run.Contact} (target on its curve {onCurve}, dynamic {wasDynamic}), max |vy| {F(run.MaxVy)} m/s, rise {F(run.Rise)} m, lifted {F(run.Lifted)} s, wheel contacts on bodies {run.Wheels}, contact dv {F(run.MaxContactDv)} m/s, max step dvy {F(run.MaxStepDvy)} m/s, target max |vy| {F(run.TargetMaxVy)} m/s, target rise {F(run.TargetRise)} m, airborne {run.Air}");
+                        csv.AppendLine($"{label},{kmh:0},0,{run.Contact},{F(run.MaxVy)},{F(run.Rise)},{F(run.Lifted)},{run.Wheels},{F(run.MaxContactDv)},{F(run.MaxStepDvy)},{F(run.TargetMaxVy)},{F(run.TargetRise)},{run.Air}");
+                        if (dynamicJunctions)
+                        {
+                            junctionRuns++;
+                            if (onCurve && wasDynamic) junctionOnCurve++;
+                            runs++;
+                            if (!run.Contact) noContact++;
+                            worstVy = Mathf.Max(worstVy, run.MaxVy);
+                            worstRise = Mathf.Max(worstRise, run.Rise);
+                            worstEject = Mathf.Max(worstEject, run.MaxStepDvy);
+                            wheelContacts += run.Wheels;
+                        }
+                        traffic.Clear();
+                        yield return new WaitForSeconds(0.3f);
+                    }
+                }
+                TrafficCar.DynamicJunctions = true;
+
+                // P5 review: a dynamic car drives its junction curve at lane speed (the servo, not the kinematic curve) with the player
+                // following 15 m behind, so it stays in the bubble: it must come out on the next road in its lane, not crashed
+                for (int seed = 0; seed < 3; seed++)
+                {
+                    car.ResetTo(jPark, Quaternion.LookRotation(jTan, Vector3.up));
+                    yield return new WaitForFixedUpdate();
+                    UnityEngine.Random.InitState(777 + seed * 31);   // a different continuation per drive
+                    var tc = traffic.SpawnQa(jRoad, jRoad.Path.Length - 45f, 1, jRoad.LaneOffset(0), 11f, runs + seed);
+                    var tcBody = tc.GetComponent<Rigidbody>();
+                    yield return new WaitForFixedUpdate();
+                    Vector3 tf = tc.Forward; tf.y = 0f; tf.Normalize();
+                    Vector3 behind = tcBody.position - tf * 15f;
+                    behind.y = GroundNear(behind) + 0.45f;
+                    car.ResetTo(behind, Quaternion.LookRotation(tf, Vector3.up));
+                    car.ForceForwardSpeed(11f);
+                    var follow = new ScriptedDriver { Vehicle = car };
+                    follow.Policy = veh =>
+                    {
+                        Vector3 to = tcBody.position - veh.transform.position, fwd = veh.transform.forward;
+                        to.y = 0f; fwd.y = 0f;
+                        float gap = to.magnitude;
+                        var it = new DriverIntent { Steer = Mathf.Clamp(Vector3.SignedAngle(fwd, to, Vector3.up) / 20f, -1f, 1f) };
+                        if (gap > 15f) it.Throttle = Mathf.Clamp01((gap - 15f) * 0.15f + 0.1f); else it.Brake = Mathf.Clamp01((15f - gap) * 0.2f);
+                        return it;
+                    };
+                    gf.PlayerDriver.Bind(car, follow, db.Casual);
+                    bool curveSeen = false, dynamicOnCurve = true, cameOut = false;
+                    float t0 = Time.time;
+                    while (Time.time - t0 < 20f && !tc.Crashed && !tc.Expired)
+                    {
+                        yield return new WaitForFixedUpdate();
+                        if (tc.Turning) { curveSeen = true; if (!tc.Dynamic) dynamicOnCurve = false; }
+                        else if (curveSeen) { cameOut = true; break; }
+                    }
+                    bool ok = curveSeen && dynamicOnCurve && cameOut && !tc.Crashed;
+                    junctionDrives++;
+                    if (ok) junctionDrivesOk++;
+                    Say($"junction drive {seed}: curve seen {curveSeen}, dynamic on the whole curve {dynamicOnCurve}, came out on the next road {cameOut}, crashed {tc.Crashed} ({tc.CrashReason ?? "-"}), expired {tc.Expired}, speed out {tc.Speed:0.0} m/s");
+                    traffic.Clear();
+                    yield return new WaitForSeconds(0.3f);
+                }
+                gf.PlayerDriver.Bind(car, driver, db.Casual);
+            }
+            else Say("shunt junction: no level CO/AR road end with a junction curve found");
+            Check("shunt: junction contact on the curve with a dynamic car", junctionRuns > 0 && junctionOnCurve == junctionRuns, $"{junctionOnCurve}/{junctionRuns} runs");
+            Check("junction drive: dynamic cars complete their junction curve at lane speed", junctionDrives > 0 && junctionDrivesOk == junctionDrives, $"{junctionDrivesOk}/{junctionDrives} drives");
+
             File.WriteAllText(Path.Combine(dir, "shunt.csv"), csv.ToString());
             Check("shunt: every run made contact", noContact == 0, $"{noContact}/{runs} runs missed the target");
             Check("shunt: player vertical speed", worstVy <= ShuntMaxVy, $"worst {F(worstVy)} m/s, limit {ShuntMaxVy}");
             Check("shunt: player body rise", worstRise <= ShuntMaxRise, $"worst {F(worstRise)} m, limit {ShuntMaxRise}");
             Check("shunt: no wheel on another body", wheelContacts == 0, $"{wheelContacts} wheel contacts on bodies");
             Check("shunt: no ejection by depenetration", worstEject <= ShuntMaxEjection, $"worst single-step vertical dv {F(worstEject)} m/s, limit {ShuntMaxEjection}");
+        }
+
+        /// <summary>
+        /// The level CO/AR road end nearest to <paramref name="near"/> with a road to turn onto (the search TrafficCar.BeginTurn makes)
+        /// and no signal: the junction shunt drives its target onto that curve.
+        /// </summary>
+        static bool FindJunction(Vector3 near, out RoadPath road)
+        {
+            road = null;
+            var roads = WorldData.Roads;
+            var hits = new List<WorldData.RoadHit>();
+            var lights = TrafficLights.Instance;
+            float best = float.MaxValue;
+            for (int i = 0; i < roads.Count; i++)
+            {
+                var r = roads[i];
+                var path = r.Path;
+                if (path.Closed || path.Length < 80f || (r.Data.cls != "CO" && r.Data.cls != "AR")) continue;
+                if (lights != null && lights.StateFor(i, 1) >= 0) continue;   // no signal pole in the way
+                Vector3 end = path.PositionAt(path.Length);
+                if (Mathf.Abs(path.PositionAt(path.Length - 25f).y - end.y) > 0.5f) continue;   // level
+                if (r.StructureAt(path.SegmentAt(path.Length - 1f)) != StructureKind.None) continue;
+                Vector3 d0 = path.TangentAt(path.Length - 2f); d0.y = 0f; d0.Normalize();
+                WorldData.RoadsAt(end + d0 * 6f, -7f, 3f, hits);
+                bool turnable = false;
+                foreach (var h in hits)
+                {
+                    if (h.Road == i) continue;
+                    var other = roads[h.Road].Path;
+                    if (other.Closed || (h.S - 12f >= 15f && h.S - 12f <= other.Length - 15f) || (h.S + 12f >= 15f && h.S + 12f <= other.Length - 15f)) { turnable = true; break; }
+                }
+                if (!turnable) continue;
+                float d2 = (end - near).sqrMagnitude;
+                if (d2 < best) { best = d2; road = r; }
+            }
+            return road != null;
+        }
+
+        // ------------------------------------------------------------------ traffic at rest (P5)
+        /// <summary>Ground under <paramref name="p"/> from 3 m above it (not from 30 m: a street under a deck stays the street).</summary>
+        static float GroundNear(Vector3 p) =>
+            Physics.Raycast(p + Vector3.up * 3f, Vector3.down, out var hit, 8f, VeyraLayers.WorldMask, QueryTriggerInteraction.Ignore) ? hit.point.y : p.y;
+
+        IEnumerator TrafficRest()
+        {
+            var car = gf.PlayerCar;
+            var db = gf.Database;
+            var traffic = gf.GetComponentInChildren<TrafficSystem>(true);
+            var parked = gf.GetComponentInChildren<ParkedCars>(true);
+            var hold = new ScriptedDriver { Intent = new DriverIntent { Brake = 1f, Handbrake = 1f } };
+            gf.PlayerDriver.Bind(car, hold, db.Casual);
+
+            // (a) 60 s beside the parked cars of the steepest and of the flattest kerbside slot, the bubble active: no creep, no jitter
+            if (parked == null || parked.Prefabs.Length == 0) { Say("traffic rest: no parked cars, skipped"); failed++; }
+            else
+            {
+                parked.Active = true;
+                float t0 = Time.realtimeSinceStartup;
+                while (!parked.Built && Time.realtimeSinceStartup - t0 < 120f) yield return null;
+                int steep = -1, flat = -1;
+                for (int i = 0; i < parked.SlotCount; i++)
+                {
+                    if (steep < 0 || parked.SlotGrade(i) > parked.SlotGrade(steep)) steep = i;
+                    if (flat < 0 || parked.SlotGrade(i) < parked.SlotGrade(flat)) flat = i;
+                }
+                if (steep < 0) { Say("traffic rest: no kerbside slots, skipped"); failed++; }
+                else
+                {
+                    yield return ParkedRest(car, parked, "steepest", steep);
+                    yield return ParkedRest(car, parked, "flat", flat);
+                }
+            }
+
+            // (b) queued behind a stopped traffic car, then 12 s of half throttle: the toast may come, an automatic placement must not
+            if (traffic == null || !FindPad(out var pad, out var along, out var road, out float sPad)) { Say("traffic rest: queue case skipped (no traffic or no runway)"); failed++; yield break; }
+            if (parked != null) parked.Active = false;
+            yield return CellStreamer.WaitUntilReady(pad, 700f);
+            traffic.Density = 0f;
+            traffic.Active = true;
+            var stopped = traffic.SpawnQa(road, sPad, 1, 0f, 0f, 0);   // cruise 0: a car held by the queue ahead of it
+            var stoppedBody = stopped.GetComponent<Rigidbody>();
+            yield return new WaitForFixedUpdate();
+            Vector3 stoppedAt = stoppedBody.position, start = stoppedAt - along * 5.6f;
+            start.y = Ground(start) + 0.45f;
+            car.ResetTo(start, Quaternion.LookRotation(along, Vector3.up));
+            var stuck = car.GetComponent<StuckRecovery>();
+            int placements0 = stuck != null ? stuck.Respawns : 0, prompts0 = stuck != null ? stuck.Prompts : 0;
+            bool touched = false;
+            Action<VehicleController, Collision> onHit = (veh, c) => { if (c.rigidbody == stoppedBody) touched = true; };
+            car.Collided += onHit;
+            var queue = new ScriptedDriver { Vehicle = car };
+            // rolls up at walking pace (a gentle touch, not a shunt), then keeps half throttle on against the stopped car
+            queue.Policy = veh => touched ? new DriverIntent { Throttle = 0.5f } : new DriverIntent { Throttle = Mathf.Clamp01((0.5f - veh.State.Speed) * 0.6f) };
+            gf.PlayerDriver.Bind(car, queue, db.Casual);
+            float t1 = Time.time;
+            while (!touched && Time.time - t1 < 20f) yield return new WaitForFixedUpdate();
+            Vector3 from = car.Body.position;
+            float tTouch = Time.time;
+            while (touched && Time.time - tTouch < 12f) yield return new WaitForFixedUpdate();
+            car.Collided -= onHit;
+            int placements = (stuck != null ? stuck.Respawns : 0) - placements0, prompts = (stuck != null ? stuck.Prompts : 0) - prompts0;
+            Say($"traffic rest queue: contact {touched}; 12 s of half throttle: player progress {F(Vector3.Distance(car.Body.position, from))} m, the stopped car moved {F(Vector3.Distance(stoppedBody.position, stoppedAt))} m (dynamic {stopped.Dynamic}, crashed {stopped.Crashed}), prompts {prompts}, automatic placements {placements}");
+            Check("queue: the player touched the stopped car", touched, touched ? "yes" : "no contact in 20 s");
+            Check("queue: no automatic placement", placements == 0, $"{placements} placements (prompts {prompts})");
+            Check("queue: the stopped car stays in its lane", !stopped.Crashed, stopped.Crashed ? "crashed" : "in its lane");
+            gf.PlayerDriver.Bind(car, hold, db.Casual);
+            traffic.Clear();
+        }
+
+        IEnumerator ParkedRest(VehicleController car, ParkedCars parked, string label, int slot)
+        {
+            Vector3 at = parked.SlotPosition(slot), along = parked.SlotDirection(slot);
+            Vector3 left = new Vector3(-along.z, 0f, along.x);   // parked on the right of the flow: the lane is on its left
+            Vector3 p = at + left * 2.8f - along * 6f;
+            yield return CellStreamer.WaitUntilReady(p, 700f);
+            p.y = GroundNear(p) + 0.45f;
+            car.ResetTo(p, Quaternion.LookRotation(along, Vector3.up));
+            yield return new WaitForSeconds(4f);   // the parked cars around spawn (0.12 s batches) and turn dynamic in the bubble
+            var bodies = new List<Rigidbody>();
+            foreach (var pc in FindObjectsByType<ParkedCar>(FindObjectsInactive.Exclude))
+            {
+                var b = pc.GetComponent<Rigidbody>();
+                if (b != null && !b.isKinematic && (b.position - car.Body.position).sqrMagnitude < 26f * 26f) bodies.Add(b);
+            }
+            yield return new WaitForSeconds(2f);   // the last of them settle on their springs (a promoted car sinks the 2 cm it was spawned above)
+            var watched = new List<(Rigidbody body, Vector3 start)>();
+            foreach (var b in bodies) if (b != null) watched.Add((b, b.position));
+            float maxMove = 0f, maxSpeed = 0f, tEnd = Time.time + 60f;
+            while (Time.time < tEnd)
+            {
+                yield return new WaitForFixedUpdate();
+                foreach (var (b, start) in watched)
+                {
+                    if (b == null) continue;
+                    maxMove = Mathf.Max(maxMove, (b.position - start).magnitude);
+                    maxSpeed = Mathf.Max(maxSpeed, b.linearVelocity.magnitude);
+                }
+            }
+            float groundGrade = Mathf.Abs(GroundNear(at + along * 3f) - GroundNear(at - along * 3f)) / 6f;
+            Say($"traffic rest {label}: slot at ({F(at.x)}, {F(at.z)}), road grade {parked.SlotGrade(slot) * 100f:0.0} %, ground grade {groundGrade * 100f:0.0} %, {watched.Count} dynamic parked cars within 26 m for 60 s: max move {F(maxMove)} m, max speed {F(maxSpeed)} m/s");
+            Check($"parked rest ({label}): dynamic parked cars watched", watched.Count > 0, $"{watched.Count} cars");
+            Check($"parked rest ({label}): no creep", maxMove < 0.05f, $"max move {F(maxMove)} m in 60 s, limit 0.05");
+            Check($"parked rest ({label}): no jitter", maxSpeed < 0.05f, $"max speed {F(maxSpeed)} m/s, limit 0.05");
         }
 
         // ------------------------------------------------------------------ camera tour
