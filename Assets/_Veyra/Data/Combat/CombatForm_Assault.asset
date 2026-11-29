@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: CombatForm_Assault
   m_EditorClassIdentifier: VeyraCity.Gameplay::VeyraCity.Gameplay.CombatFormProfile
   FormName: Assault
-  TuningVersion: 1
+  TuningVersion: 2
   DeploySeconds: 0.9
   RetractSeconds: 0.7
   RideHeightOffset: -0.04
@@ -25,14 +25,22 @@ MonoBehaviour:
   FoldedPitchDeg: -75
   ShotsPerSecond: 8
   RangeMetres: 160
-  ImpulseNs: 2600
   DamageStrength: 0.35
   AutoAimConeDeg: 12
   AutoAimHz: 10
+  WalkerAimConeDeg: 8
+  WalkerAimRange: 60
   SlewDegPerSec: 220
   MaxYawDeg: 35
   MaxElevationDeg: 14
   MaxDepressionDeg: 10
+  RestDepressionDeg: 1.5
+  HitMaxDv: 0.4
+  HitMaxSpin: 0.25
+  PropHitDv: 2
+  TrafficFlinchSeconds: 1.2
+  TrafficSwerveMetres: 0.8
+  TrafficHitsToWreck: 4
   EnergyMax: 100
   EnergyPerShot: 4
   EnergyRegenPerSecond: 22

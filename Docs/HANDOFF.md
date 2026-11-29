@@ -10,8 +10,20 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   Fixed, BUG-188 (street objects on decks) partly fixed. Routes with street life off: R_SMOKE 2/2, R_BRIDGES 14/14, R_DOWNTOWN_NIGHT 5/5,
   0 walls, 0 airborne. `-veyraAutotestTraffic` = traffic run (queues are INFO).
 
-## Current card: S2 — remaining Phase-1 road defects
-Nothing started. What is left for "all three routes pass their driving rules":
+- **S2 diagnosed, fix deferred** (user's choice 2026-11-30: combat first; commit c024decd6). Notes below.
+- **CB12 committed** (2026-11-30): bounded hit reactions, BUG-175 Fixed. Evidence `Logs/CB12/`.
+
+## Current card: CB11 — vehicle health and destruction
+Nothing started. Design (from the session-2 plan, `C:\Users\TALLA SHREYAS\.claude\plans\snuggly-floating-stroustrup.md`):
+`Gameplay/VehicleDurabilityProfile.cs` (asset `Data/Combat/VehicleDurability.asset`, via a generalised `CombatTestHarness.EnsureProfile`,
+new `GameDatabase.Durability`) + `Gameplay/VehicleHealth.cs` (TakeHit, crash damage from its own OnCollisionEnter, Restore(shield),
+Changed event, controls filter via `VehicleDriver.PostProcess`: Critical scales TorqueScale, Destroyed zeroes throttle and holds the
+brakes); destruction: lamps off, burnt tint by property block, pooled fire + smoke, one bounded explosion (≤ 2.5 m/s up, ≤ 1.5 rad/s);
+traffic `TrafficCar.Wreck()`; `CarCreated` callbacks on TrafficSystem / ParkedCars (AI cannot reference Gameplay); player death →
+respawn via `StuckRecovery.PlaceOnRoad(ghost 2 s)` + `Restore(2)`; `TrafficHitsToWreck` replaced by health; tests `VehicleHealthTests`.
+
+## Deferred: S2 — remaining Phase-1 road defects
+What is left for "all three routes pass their driving rules":
 - **BUG-052 / H2 spawn:** R_BRIDGES fails only `spawned_on_road`, segment 4 (H2 0 → 1500) at s≈24, Unity (3128, 166, 2463): 0 wheels
   grounded, 0.1 m above dry asphalt at the settle check (identical in P0). Probe the drive surface at H2 s 0-40.
 - **BUG-187 / A1 ramp** (s 2041-2050, Unity (-69, 30, 602)): candidates `World/Generated/Fixes/Patch_A1_2037` (8 m ramp from

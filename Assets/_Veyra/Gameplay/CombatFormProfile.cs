@@ -11,7 +11,7 @@ namespace VeyraCity.Gameplay
     public sealed class CombatFormProfile : ScriptableObject
     {
         public string FormName = "Assault";
-        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 1;
+        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 2;
 
         [Header("Transformation")]
         [Tooltip("Seconds from the normal to the assault form, and back")] public float DeploySeconds = 0.9f, RetractSeconds = 0.7f;
@@ -27,7 +27,6 @@ namespace VeyraCity.Gameplay
         [Header("Weapon")]
         [Tooltip("Shots per second while the trigger is held")] public float ShotsPerSecond = 8f;
         [Tooltip("Hitscan range, m")] public float RangeMetres = 160f;
-        [Tooltip("Push given to a loose body that is hit, N·s")] public float ImpulseNs = 2600f;
         [Tooltip("Dent strength on cars that take damage, 0..1")] [Range(0f, 1f)] public float DamageStrength = 0.35f;
         [Tooltip("Auto-aim: the target nearest the centre inside this cone (from the car's nose) is tracked, degrees")] public float AutoAimConeDeg = 12f;
         [Tooltip("Auto-aim target scans per second")] public float AutoAimHz = 10f;
@@ -40,13 +39,21 @@ namespace VeyraCity.Gameplay
                  "over sedan roofs; 1.5 meets a car or a person in the first ~40 m and lands on the road ~58 m out " +
                  "(measured by Veyra/Combat/Test)")] public float RestDepressionDeg = 1.5f;
 
-        [Header("Traffic hits (CB 3.3)")]
-        [Tooltip("Push on a traffic car per hit, N·s (1350 kg: ~3.7 m/s), levered off the centre line so the car swerves")]
-        public float TrafficImpulseNs = 5000f;
-        [Tooltip("Hits that wreck a traffic car: it tips over, throws sparks and smokes until it is cleared 10 s later")]
+        [Header("Hit reactions (CB12: bounded; the old 2,600 / 5,000 N·s pushes and the 6,500 N·s wreck lift threw cars, BUG-175)")]
+        [Tooltip("Largest velocity change one hit gives a vehicle, m/s: a horizontal push along the shot at its centre-of-mass height")]
+        public float HitMaxDv = 0.4f;
+        [Tooltip("Largest spin change one hit gives a vehicle, rad/s (an off-centre hit yaws it a little; there is no roll lever)")]
+        public float HitMaxSpin = 0.25f;
+        [Tooltip("Velocity change a loose prop gets per hit, m/s (its push scales with its mass)")]
+        public float PropHitDv = 2f;
+
+        [Header("Traffic hits (CB 3.3, CB12)")]
+        [Tooltip("A hit traffic car's driver brakes for this long, s, swerving away from the shot and back into the lane")]
+        public float TrafficFlinchSeconds = 1.2f;
+        [Tooltip("How far the flinching driver swerves away from the shot, m")]
+        public float TrafficSwerveMetres = 0.8f;
+        [Tooltip("Hits that disable a traffic car: it panic-brakes out of its lane, throws sparks and smokes until it is cleared 10 s later")]
         public int TrafficHitsToWreck = 4;
-        [Tooltip("Upward push of a wreck, N·s, at the side nearest the shot, so the car tips away from it")]
-        public float WreckLiftNs = 6500f;
 
         [Header("Energy cell (a bounded meter like nitro; no heat)")]
         public float EnergyMax = 100f;

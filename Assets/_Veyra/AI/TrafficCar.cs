@@ -75,6 +75,7 @@ namespace VeyraCity.AI
             Expired = false;
             Hits = 0;
             Wrecked = false;
+            flinch = flinchTotal = swerveTarget = swerveNow = 0f;
             NearArmed = false;
             TimeSinceContact = 99f;
             if (!rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
@@ -114,7 +115,7 @@ namespace VeyraCity.AI
             var p = path.PositionAt(s);
             var t = path.TangentAt(s) * dir;
             var right = new Vector3(t.z, 0f, -t.x).normalized;
-            pos = p + right * offset + Vector3.up * (0.02f + groundOffset);
+            pos = p + right * Lane + Vector3.up * (0.02f + groundOffset);
             Forward = new Vector3(t.x, t.y, t.z).normalized;
             rot = Quaternion.LookRotation(Forward, Vector3.up);
         }
@@ -168,6 +169,14 @@ namespace VeyraCity.AI
             }
             float desired = gap < 60f ? Mathf.Min(cruise, Mathf.Max(0f, (gap - 8f) * 0.6f)) : cruise;
             if (turning) desired = Mathf.Min(desired, turnSpeed);
+            if (flinch > 0f || swerveNow != 0f)
+            {
+                // CB12: a shot driver brakes, swerving away from the shot for the first half of the flinch, then eases back into the lane
+                flinch = Mathf.Max(0f, flinch - dt);
+                float half = Mathf.Max(0.1f, 0.5f * flinchTotal);
+                swerveNow = Mathf.MoveTowards(swerveNow, flinch > half ? swerveTarget : 0f, Mathf.Max(0.5f, Mathf.Abs(swerveTarget) / half) * dt);
+                if (flinch > 0f) desired = 0f;
+            }
             Braking = desired < speed - 0.4f || speed < 0.5f;
             if (dynamic) { StepDynamic(dt, desired); return; }
             ProbeGround(dt);
@@ -463,7 +472,7 @@ namespace VeyraCity.AI
                     if (planned) desired = Mathf.Min(desired, Mathf.Sqrt(turnSpeed * turnSpeed + 2f * ApproachDecel * Mathf.Max(0f, remain - DynamicTurnLead)));
                     else if (remain < 25f) desired = Mathf.Min(desired, 7f + 0.35f * remain);
                     target = LanePoint(path, path.Wrap(s + dir * Ahead()), dir);
-                    lateralError = Mathf.Abs(path.LateralOffset(pos, s) - offset * dir);
+                    lateralError = Mathf.Abs(path.LateralOffset(pos, s) - Lane * dir);
                     laneDir = path.TangentAt(s) * dir;
                 }
             }
@@ -479,7 +488,7 @@ namespace VeyraCity.AI
         Vector3 LanePoint(PolylinePath path, float at, int direction)
         {
             Vector3 tan = path.TangentAt(at) * direction;
-            return path.PositionAt(at) + new Vector3(tan.z, 0f, -tan.x).normalized * offset;
+            return path.PositionAt(at) + new Vector3(tan.z, 0f, -tan.x).normalized * Lane;
         }
 
         /// <summary>
@@ -560,23 +569,37 @@ namespace VeyraCity.AI
         }
 
         /// <summary>
-        /// A hit from outside the contact path (a weapon shot): the car crashes out of its lane exactly as in a
-        /// collision, then takes <paramref name="impulse"/> (N·s) at <paramref name="point"/>. CB 3.3: hit number
-        /// <paramref name="hitsToWreck"/> (0 = never) wrecks it, and the wreck stays the full 10 s before it is pooled.
-        /// Returns true on the hit that wrecked it.
+        /// A weapon hit (CB12): the bounded push <paramref name="push"/> (N·s, from <c>LaserImpacts.Push</c>) acts at <paramref name="at"/>
+        /// when the car is a dynamic body (a kinematic one has no mass to push), and either way the driver flinches: brakes for
+        /// <paramref name="flinchSeconds"/>, swerving <paramref name="swerveMetres"/> away from the shot and back. The car stays in its lane
+        /// (it used to crash out of it on the first hit); hit number <paramref name="hitsToWreck"/> (0 = never) disables it: it
+        /// panic-brakes out of its lane, with no lift, and is pooled 10 s later. Returns true on the hit that disabled it.
         /// </summary>
-        public bool Hit(Vector3 point, Vector3 impulse, int hitsToWreck = 0)
+        public bool Hit(Vector3 at, Vector3 push, int hitsToWreck = 0, float flinchSeconds = 1.2f, float swerveMetres = 0.8f)
         {
-            TimeSinceContact = 0f;
-            if (!Crashed) Crash("weapon hit");
-            VeyraCity.Core.VehicleEventLog.Impulse("weapon hit on traffic", rb, point, impulse);
-            rb.AddForceAtPosition(impulse, point, ForceMode.Impulse);
+            if (rb == null) rb = GetComponent<Rigidbody>();
+            TimeSinceContact = 0f;   // disturbed: the bubble does not demote it for a while
+            VeyraCity.Core.VehicleEventLog.Impulse("weapon hit on traffic", rb, at, push);
+            if (!rb.isKinematic) rb.AddForceAtPosition(push, at, ForceMode.Impulse);
             Hits++;
+            if (!Crashed)
+            {
+                Vector3 rightV = new Vector3(Forward.z, 0f, -Forward.x);
+                flinch = flinchTotal = flinchSeconds;
+                swerveTarget = (Vector3.Dot(push, rightV) >= 0f ? 1f : -1f) * swerveMetres;   // along the push: away from the shooter
+            }
             if (Wrecked || hitsToWreck <= 0 || Hits < hitsToWreck) return false;
             Wrecked = true;
+            if (!Crashed) Crash("weapon hits: disabled");
             crashedTime = 0f;
             return true;
         }
+
+        float flinch, flinchTotal, swerveTarget, swerveNow;
+        /// <summary>CB12: the driver is reacting to a weapon hit (braking, swerving away from the shot and back into the lane).</summary>
+        public bool Flinching => flinch > 0f;
+        /// <summary>Where the car drives: its lane, plus the swerve of a flinch.</summary>
+        float Lane => offset + swerveNow;
 
         void OnCollisionStay(Collision c) => TimeSinceContact = 0f;
     }

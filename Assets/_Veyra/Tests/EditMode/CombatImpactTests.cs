@@ -41,18 +41,81 @@ namespace VeyraCity.Tests
         }
 
         [Test]
-        public void TrafficCar_Hit_CrashesOutOfItsLane_AndIsPushed()
+        public void TrafficCar_Hit_FlinchesInItsLane_AndAKinematicCarIsNotPushed()
         {
+            // CB12: a hit no longer knocks a traffic car out of its lane; its driver brakes and swerves (BUG-175)
             var (go, car, rb) = TrafficBody(new Vector3(500f, 0.7f, 0f));
             try
             {
-                car.Hit(go.transform.position, new Vector3(0f, 0f, 2600f));
-                Assert.IsTrue(car.Crashed, "crashed");
-                Assert.IsFalse(rb.isKinematic, "a loose body now");
-                StepPhysics();
-                Assert.AreEqual(2600f / 1300f, rb.linearVelocity.z, 0.05f, "pushed by impulse / mass");
+                car.Hit(go.transform.position, new Vector3(520f, 0f, 0f), 4, 1.2f, 0.8f);
+                Assert.IsFalse(car.Crashed, "still in its lane");
+                Assert.IsTrue(car.Flinching, "its driver flinches");
+                Assert.IsTrue(rb.isKinematic, "a kinematic car has no mass to push: the driver's reaction is the reaction");
+                Assert.AreEqual(1, car.Hits);
             }
             finally { Object.DestroyImmediate(go); }
+        }
+
+        /// <summary>A free 1,500 kg car body (gravity off, so only the hit moves it) on the Vehicle layer.</summary>
+        static (GameObject go, Rigidbody rb) FreeCar(Vector3 at)
+        {
+            var go = new GameObject("FreeCar");
+            go.layer = VeyraCity.Core.VeyraLayers.Vehicle;
+            go.transform.position = at;
+            var box = go.AddComponent<BoxCollider>();
+            box.size = new Vector3(1.8f, 1.4f, 4.4f);
+            box.center = new Vector3(0f, 0.9f, 0f);
+            var rb = go.AddComponent<Rigidbody>();
+            rb.mass = 1500f;
+            rb.useGravity = false;
+            rb.centerOfMass = new Vector3(0f, 0.55f, 0f);
+            Physics.SyncTransforms();
+            return (go, rb);
+        }
+
+        [Test]
+        public void HitReaction_IsBoundedFor1500KgCar()
+        {
+            // CB12 (BUG-175): wherever a shot lands and however steeply it comes down, a car gets at most 0.4 m/s and 0.25 rad/s,
+            // nothing upward, and one impulse line in the event log per hit
+            bool logWas = VeyraCity.Core.VehicleEventLog.Enabled;
+            VeyraCity.Core.VehicleEventLog.Enabled = true;
+            var profile = ScriptableObject.CreateInstance<CombatFormProfile>();
+            var (go, rb) = FreeCar(new Vector3(600f, 0.5f, 0f));
+            var spots = new[] { new Vector3(0.9f, 0.6f, 2.2f), new Vector3(0.9f, 1.6f, 0f), new Vector3(0f, 0.9f, 0f) };   // nose corner, roof edge, centre
+            var shots = new[] { Vector3.forward, Vector3.left, new Vector3(-1f, -0.577f, 0f).normalized, new Vector3(0f, -0.577f, 1f).normalized };   // level, and 30 deg down
+            float worstDv = 0f, worstDw = 0f, worstUp = 0f;
+            try
+            {
+                foreach (var spot in spots)
+                    foreach (var shot in shots)
+                    {
+                        rb.position = go.transform.position = new Vector3(600f, 0.5f, 0f);
+                        rb.rotation = go.transform.rotation = Quaternion.identity;
+                        rb.linearVelocity = Vector3.zero;
+                        rb.angularVelocity = Vector3.zero;
+                        Physics.SyncTransforms();
+                        int lines = VeyraCity.Core.VehicleEventLog.Count("impulse");
+                        var kind = LaserImpacts.Apply(new LaserImpact { Point = go.transform.TransformPoint(spot), Normal = -shot, Direction = shot,
+                            Collider = go.GetComponent<Collider>(), Body = rb }, null, null, profile);
+                        StepPhysics();
+                        Assert.AreEqual(ImpactKind.Body, kind);
+                        Assert.AreEqual(lines + 1, VeyraCity.Core.VehicleEventLog.Count("impulse"), "every weapon push is in the event log");
+                        worstDv = Mathf.Max(worstDv, rb.linearVelocity.magnitude);
+                        worstDw = Mathf.Max(worstDw, rb.angularVelocity.magnitude);
+                        worstUp = Mathf.Max(worstUp, Mathf.Abs(rb.linearVelocity.y));
+                    }
+                Debug.Log($"[CB12] 1500 kg car, 12 hits: worst dv {worstDv:0.000} m/s, dw {worstDw:0.000} rad/s, |dv.y| {worstUp:0.0000} m/s");
+                Assert.LessOrEqual(worstDv, profile.HitMaxDv + 1e-3f, "velocity change bounded");
+                Assert.LessOrEqual(worstDw, profile.HitMaxSpin + 1e-3f, "spin change bounded");
+                Assert.Less(worstUp, 0.01f, "nothing upward: the push is horizontal at the centre-of-mass height");
+            }
+            finally
+            {
+                VeyraCity.Core.VehicleEventLog.Enabled = logWas;
+                Object.DestroyImmediate(go);
+                Object.DestroyImmediate(profile);
+            }
         }
 
         [Test]
@@ -74,17 +137,18 @@ namespace VeyraCity.Tests
             try
             {
                 Assert.AreEqual(ImpactKind.Traffic, LaserImpacts.Apply(new LaserImpact { Point = trafficGo.transform.position, Normal = Vector3.back,
-                    Direction = Vector3.forward, Collider = trafficGo.GetComponent<Collider>(), Body = trafficRb, Impulse = 2600f }, fx));
-                Assert.IsTrue(car.Crashed, "a traffic car crashes out of its lane");
+                    Direction = Vector3.forward, Collider = trafficGo.GetComponent<Collider>(), Body = trafficRb }, fx));
+                Assert.IsFalse(car.Crashed, "CB12: one hit does not knock a traffic car out of its lane");
+                Assert.IsTrue(car.Flinching, "its driver flinches instead");
                 Assert.AreEqual(ImpactKind.Body, LaserImpacts.Apply(new LaserImpact { Point = loose.transform.position, Normal = Vector3.back,
-                    Direction = Vector3.forward, Collider = looseCol, Body = looseRb, Impulse = 500f }, fx));
+                    Direction = Vector3.forward, Collider = looseCol, Body = looseRb }, fx));
                 StepPhysics();
-                Assert.AreEqual(2f, trafficRb.linearVelocity.z, 0.05f, "and is pushed");
-                Assert.AreEqual(5f, looseRb.linearVelocity.z, 0.05f, "a loose body is pushed");
+                Assert.AreEqual(0f, trafficRb.linearVelocity.magnitude, 1e-4f, "a kinematic traffic car is not thrown");
+                Assert.AreEqual(profile.PropHitDv, looseRb.linearVelocity.z, 0.05f, "a loose prop gets its mass times PropHitDv");
                 Assert.AreEqual(1, fx.ScorchCount, "the traffic car carries a mark (CB 3.3); a loose crate gets none");
 
                 Assert.AreEqual(ImpactKind.Static, LaserImpacts.Apply(new LaserImpact { Point = wall.transform.position, Normal = Vector3.back,
-                    Direction = Vector3.forward, Collider = wallCol, Body = null, Impulse = 2600f }, fx));
+                    Direction = Vector3.forward, Collider = wallCol, Body = null }, fx));
                 Assert.AreEqual(2, fx.ScorchCount, "static geometry is scorched");
                 Assert.AreEqual(3, fx.ImpactCount, "every hit flashes");
             }
@@ -99,7 +163,7 @@ namespace VeyraCity.Tests
         }
 
         [Test]
-        public void TrafficCar_IsWreckedAfterEnoughHits_TipsOverAndSmokes()
+        public void TrafficCar_IsDisabledAfterEnoughHits_SmokesAndIsNotLifted()
         {
             CombatTestRig.ActivateLibrary();
             var profile = ScriptableObject.CreateInstance<CombatFormProfile>();
@@ -110,26 +174,27 @@ namespace VeyraCity.Tests
                 var hit = new LaserImpact
                 {
                     Point = go.transform.position + Vector3.back * 2.2f, Normal = Vector3.back, Direction = Vector3.forward,
-                    Collider = go.GetComponent<Collider>(), Body = rb, Impulse = profile.ImpulseNs,
+                    Collider = go.GetComponent<Collider>(), Body = rb,
                 };
                 for (int i = 0; i < profile.TrafficHitsToWreck - 1; i++) LaserImpacts.Apply(hit, fx, null, profile);
                 Assert.IsFalse(car.Wrecked, "not before the last hit");
+                Assert.IsFalse(car.Crashed, "CB12: still in its lane, flinching");
+                Assert.IsTrue(car.Flinching);
                 Assert.AreEqual(0, fx.Smoking);
-                StepPhysics();
-                Assert.Greater(Mathf.Abs(rb.angularVelocity.y), 0.2f, "a hit on the centre line still makes it swerve");
 
-                Assert.AreEqual(ImpactKind.Wreck, LaserImpacts.Apply(hit, fx, null, profile), "reported as the wrecking hit");
-                Assert.IsTrue(car.Wrecked, "wrecked on the last hit");
+                Assert.AreEqual(ImpactKind.Wreck, LaserImpacts.Apply(hit, fx, null, profile), "reported as the disabling hit");
+                Assert.IsTrue(car.Wrecked, "disabled on the last hit");
+                Assert.IsTrue(car.Crashed, "and out of its lane, panic-braking");
                 Assert.AreEqual(1, fx.Smoking, "and smoking");
                 StepPhysics();
-                Assert.Greater(rb.linearVelocity.y, 1f, "the wreck is lifted");
+                Assert.Less(rb.linearVelocity.y, 0.05f, "CB12: no wreck lift (the old 6,500 N·s tipped it over)");
                 Assert.AreEqual(profile.TrafficHitsToWreck, fx.ScorchCount, "every hit left a mark that rides on the car");
 
-                float vz = rb.linearVelocity.z;
+                Vector3 v0 = rb.linearVelocity;
                 LaserImpacts.Apply(hit, fx, null, profile);
                 StepPhysics();
-                Assert.AreEqual(profile.ImpulseNs / rb.mass, rb.linearVelocity.z - vz, 0.1f,
-                                "a wreck takes only the normal push, not the traffic push (CB 5.2: no juggling)");
+                Assert.LessOrEqual((rb.linearVelocity - v0 - Physics.gravity * 0.01f).magnitude, profile.HitMaxDv + 0.01f,
+                                   "a wreck takes only the small bounded push (CB 5.2: no juggling)");
 
                 go.SetActive(false);   // the traffic system pools it after 10 s
                 fx.Tick(0.1f);

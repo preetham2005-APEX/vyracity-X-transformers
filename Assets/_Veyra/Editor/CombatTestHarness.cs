@@ -22,8 +22,9 @@ namespace VeyraCity.EditorTools
     /// batch (<c>-executeMethod VeyraCity.EditorTools.CombatTestHarness.Run</c>). It makes sure the tuning asset exists
     /// (<see cref="ProfilePath"/>) and that the game database uses it, then builds a scratch range in a new empty scene
     /// (script-simulated physics): the stock Kite with its assault form and laser on a scripted trigger. Phases:
-    /// a traffic car ahead crashes out of its lane and is pushed; sustained fire wrecks another (CB 3.3: it smokes); a
-    /// crate is pushed; a wall is scorched while a walker beside the impact (outside the aim cone) dives clear; a walker
+    /// a traffic car ahead flinches in its lane (CB12: no longer knocked out of it); sustained fire disables another (CB 3.3:
+    /// it smokes); a crate is pushed; no hit lifts any of them more than 0.3 m (CB12); a wall is scorched while a walker
+    /// beside the impact (outside the aim cone) dives clear; a walker
     /// in the line of fire is knocked down (CB 3.2); one 6 degrees off it is tracked while firing (CB 4.2); the deploy
     /// flourish plays (CB 4.3); the auto-aim locks onto a rival off-centre and hits it; sustained fire is timed and its
     /// allocations counted. Writes Logs/Combat/combat_check.txt ending in
@@ -189,10 +190,11 @@ namespace VeyraCity.EditorTools
                 Physics.SyncTransforms();
                 Vector3 trafficStart = trafficGo.transform.position;
                 Burst(0.25f);
-                // Ground friction stops a 1300 kg car pushed at 2 m/s within ~0.35 s: check how far it went, not its speed.
-                float pushed = trafficGo.transform.position.z - trafficStart.z;
-                Result("traffic car hit", traffic.Crashed && !trafficRb.isKinematic && hitBodies.Contains(trafficRb) && pushed > 0.1f,
-                       $"crashed {traffic.Crashed}, pushed {pushed:F2} m away");
+                // CB12: a hit no longer knocks a traffic car out of its lane: its driver flinches (brakes, swerves); a kinematic
+                // (far) car has no mass to push, so it does not move here
+                float worstRise = trafficGo.transform.position.y - trafficStart.y;
+                Result("traffic car hit: flinches in its lane", traffic.Hits > 0 && !traffic.Crashed && traffic.Flinching && hitBodies.Contains(trafficRb),
+                       $"{traffic.Hits} hits, crashed {traffic.Crashed}, flinching {traffic.Flinching}");
                 Object.DestroyImmediate(trafficGo);
 
                 // 1b. CB 3.3: sustained fire wrecks a traffic car, which then smokes
@@ -209,10 +211,11 @@ namespace VeyraCity.EditorTools
                 for (int k = 0; k < 150 && !wreck.Wrecked; k++) Run(0.01f);   // at most 1.5 s
                 trigger.Fire = false;
                 int smoking = combat.Fx.Smoking;
-                float peak = wreckGo.transform.position.y;
+                float wreckY0 = 0.75f, peak = wreckGo.transform.position.y;
                 for (int k = 0; k < 30; k++) { Run(0.01f); peak = Mathf.Max(peak, wreckGo.transform.position.y); }
-                Result("traffic car wrecked", wreck.Wrecked && wreck.Hits >= profile.TrafficHitsToWreck && smoking > 0 && peak > 0.9f,
-                       $"wrecked {wreck.Wrecked} after {wreck.Hits} hits, smoking {smoking}, lifted to {peak:F2} m");
+                worstRise = Mathf.Max(worstRise, peak - wreckY0);
+                Result("traffic car disabled", wreck.Wrecked && wreck.Hits >= profile.TrafficHitsToWreck && smoking > 0,
+                       $"disabled {wreck.Wrecked} after {wreck.Hits} hits, smoking {smoking}, centre rose {peak - wreckY0:F2} m");
                 Object.DestroyImmediate(wreckGo);
 
                 // 2. a loose crate
@@ -224,9 +227,15 @@ namespace VeyraCity.EditorTools
                 crateRb.mass = 150f;
                 Physics.SyncTransforms();
                 Vector3 crateStart = crate.transform.position;
-                Burst(0.25f);
+                float crateTop = crateStart.y;
+                trigger.Fire = true;   // the same 0.25 s burst, watched step by step for any lift
+                for (int k = 0; k < 25; k++) { Run(0.01f); crateTop = Mathf.Max(crateTop, crate.transform.position.y); }
+                trigger.Fire = false;
+                for (int k = 0; k < 30; k++) { Run(0.01f); crateTop = Mathf.Max(crateTop, crate.transform.position.y); }
                 float moved = (crate.transform.position - crateStart).magnitude;
                 Result("crate pushed", moved > 0.3f && hitBodies.Contains(crateRb), $"moved {moved:F2} m");
+                worstRise = Mathf.Max(worstRise, crateTop - crateStart.y);
+                Result("no hit lifts a target (CB12)", worstRise <= 0.3f, $"worst centre rise {worstRise:F2} m (traffic, disabled car, crate), limit 0.30");
                 Object.DestroyImmediate(crate);
 
                 // 3. a static wall, a walker beside the impact

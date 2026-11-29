@@ -208,7 +208,7 @@ namespace VeyraCity.Gameplay
                 impact = new LaserImpact
                 {
                     Point = h.point, Normal = h.normal, Direction = dir, Collider = h.collider, Body = h.rigidbody,
-                    Impulse = profile.ImpulseNs, Damage = profile.DamageStrength, Shooter = vehicle,
+                    Damage = profile.DamageStrength, Shooter = vehicle,
                 };
             }
             bool people = walkers != null && walkers.enabled && walkers.gameObject.activeInHierarchy;
@@ -220,7 +220,7 @@ namespace VeyraCity.Gameplay
                 impact = new LaserImpact
                 {
                     Point = end, Normal = -dir, Direction = dir, HitWalker = true, Walker = walker,
-                    Impulse = profile.ImpulseNs, Damage = profile.DamageStrength, Shooter = vehicle,
+                    Damage = profile.DamageStrength, Shooter = vehicle,
                 };
                 hasHit = true;
             }

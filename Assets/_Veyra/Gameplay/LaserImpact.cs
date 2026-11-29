@@ -5,14 +5,14 @@ using VeyraCity.VehiclePhysics;
 
 namespace VeyraCity.Gameplay
 {
-    /// <summary>One laser hit, as it lands: where, which way the shot travelled, what it hit, and how hard.</summary>
+    /// <summary>One laser hit, as it lands: where, which way the shot travelled, what it hit, and how hard it dents.</summary>
     public struct LaserImpact
     {
         public Vector3 Point, Normal, Direction;
         public Collider Collider;
         public Rigidbody Body;
-        /// <summary>Push in N·s and dent strength 0..1 (from the shooter's profile).</summary>
-        public float Impulse, Damage;
+        /// <summary>Dent strength 0..1 (from the shooter's profile). The push is no longer per shot: see <see cref="LaserImpacts.Push"/>.</summary>
+        public float Damage;
         public VehicleController Shooter;
         /// <summary>CB 3.2: the shot met a walker (<see cref="Pedestrians.Raycast"/>); <see cref="Walker"/> is their handle.</summary>
         public bool HitWalker;
@@ -26,10 +26,12 @@ namespace VeyraCity.Gameplay
     /// What a laser hit does to the world (allocation-free):
     /// <list type="bullet">
     /// <item>a walker the shot meets is knocked down, thrown along the shot (<see cref="Pedestrians.KnockDown"/>);</item>
-    /// <item>a traffic car crashes out of its lane (<see cref="TrafficCar.Hit"/>); CB 3.3: with a profile it takes a
-    /// heavier push levered off its centre line (it swerves), the scorch mark rides with it, and the hit that reaches
-    /// <see cref="CombatFormProfile.TrafficHitsToWreck"/> wrecks it: lifted at the near side so it tips away, sparks, smoke;</item>
-    /// <item>any other loose rigid body is pushed; a car with <see cref="CarDamage"/> also takes a dent;</item>
+    /// <item>CB12: a vehicle takes a small bounded push (<see cref="Push"/>): no hit throws a car any more (BUG-175);</item>
+    /// <item>a traffic car's driver flinches (brakes, swerves away from the shot, eases back into the lane,
+    /// <see cref="TrafficCar.Hit"/>); the hit that reaches <see cref="CombatFormProfile.TrafficHitsToWreck"/> disables it: it
+    /// panic-brakes out of its lane, sparks and smokes (no lift); the scorch mark rides with it;</item>
+    /// <item>a kinematic parked car turns dynamic with its parking brake on, so it takes the push like any car;</item>
+    /// <item>any other loose body is pushed by its mass times <see cref="CombatFormProfile.PropHitDv"/>; a car with <see cref="CarDamage"/> also takes a dent;</item>
     /// <item>static geometry (roads, walls, COL_ / UCX_ / UBX_ colliders) gets a scorch mark;</item>
     /// <item>other walkers near the impact panic and dive clear (<see cref="Pedestrians.Alarm"/>);</item>
     /// <item>every hit flashes, throws sparks and cracks.</item>
@@ -41,15 +43,42 @@ namespace VeyraCity.Gameplay
         public const float PanicRadius = 10f;
         /// <summary>How fast a hit walker is thrown along the shot, m/s (CB 4.2: 7, a hit that reads at a distance).</summary>
         public const float WalkerThrowSpeed = 7f;
-        /// <summary>A traffic car's push acts this far to the side of the hit, m, so the car swerves and spins.</summary>
-        const float SpinLever = 0.6f;
-        /// <summary>A wreck's lift acts this far from the centre on the side nearest the shot, m, so it tips away.</summary>
-        const float WreckLever = 0.4f;
 
-        /// <summary>Applies one hit. <paramref name="profile"/> (the shooter's) sets the traffic push and wreck; without
-        /// one a traffic car takes <see cref="LaserImpact.Impulse"/> and is never wrecked. Returns what was hit.</summary>
+        static CombatFormProfile defaults;
+        /// <summary>The code-default tuning, for callers without a shooter's profile (tests).</summary>
+        static CombatFormProfile Defaults => defaults != null ? defaults : defaults = ScriptableObject.CreateInstance<CombatFormProfile>();
+
+        /// <summary>
+        /// CB12: the bounded physical reaction to one hit, returned as an impulse (N·s) to apply at <paramref name="at"/>. A vehicle takes a
+        /// horizontal push along the shot at its centre-of-mass height (no roll or pitch lever), sized so its velocity changes by at most
+        /// <see cref="CombatFormProfile.HitMaxDv"/> and its spin by at most <see cref="CombatFormProfile.HitMaxSpin"/> (an off-centre hit
+        /// yaws it a little); any other body takes <see cref="CombatFormProfile.PropHitDv"/> times its mass at the hit point.
+        /// </summary>
+        public static Vector3 Push(Rigidbody rb, bool vehicle, Vector3 point, Vector3 shot, CombatFormProfile profile, out Vector3 at)
+        {
+            at = point;
+            if (rb == null) return Vector3.zero;
+            if (profile == null) profile = Defaults;
+            if (!vehicle) return shot.normalized * (rb.mass * profile.PropHitDv);
+            Vector3 dir = Vector3.ProjectOnPlane(shot, Vector3.up);
+            if (dir.sqrMagnitude < 1e-6f) return Vector3.zero;   // a shot straight down pushes a car into the road: nothing to give
+            dir.Normalize();
+            at = new Vector3(point.x, rb.worldCenterOfMass.y, point.z);
+            float j = rb.mass * profile.HitMaxDv;
+            float spinPerNs = VehicleEventLog.SpinChange(rb, at, dir).magnitude;   // rad/s per N·s (it is linear in the impulse)
+            if (spinPerNs > 1e-6f) j = Mathf.Min(j, profile.HitMaxSpin / spinPerNs);
+            return dir * j;
+        }
+
+        /// <summary>A car: on the Vehicle layer (P1) or carrying a car component (scripted test bodies may be on Default).</summary>
+        static bool IsVehicle(Rigidbody rb, Collider col) =>
+            (col != null && col.gameObject.layer == VeyraLayers.Vehicle) || rb.gameObject.layer == VeyraLayers.Vehicle
+            || rb.TryGetComponent<VehicleController>(out _) || rb.TryGetComponent<ParkedCar>(out _) || rb.TryGetComponent<TrafficCar>(out _);
+
+        /// <summary>Applies one hit with the shooter's <paramref name="profile"/> (the code defaults without one). Returns what was hit.</summary>
         public static ImpactKind Apply(in LaserImpact hit, CombatFxPool fx, Pedestrians walkers = null, CombatFormProfile profile = null)
         {
+            if (profile == null) profile = Defaults;
             bool people = walkers != null && walkers.enabled && walkers.gameObject.activeInHierarchy;
             var rb = hit.Body;
             var kind = ImpactKind.Static;
@@ -60,19 +89,13 @@ namespace VeyraCity.Gameplay
             }
             else if (rb != null)
             {
+                var push = Push(rb, IsVehicle(rb, hit.Collider), hit.Point, hit.Direction, profile, out var at);
                 if (rb.TryGetComponent<TrafficCar>(out var traffic))
                 {
                     kind = ImpactKind.Traffic;
-                    Vector3 right = rb.transform.right;
-                    float side = Vector3.Dot(hit.Point - rb.worldCenterOfMass, right) >= 0f ? 1f : -1f;
-                    float impulse = profile != null && !traffic.Wrecked ? profile.TrafficImpulseNs : hit.Impulse;   // CB 5.2: a wreck takes the normal push
-                    int toWreck = profile != null ? profile.TrafficHitsToWreck : 0;
-                    if (traffic.Hit(hit.Point + right * (side * SpinLever), hit.Direction * impulse, toWreck))
+                    if (traffic.Hit(at, push, profile.TrafficHitsToWreck, profile.TrafficFlinchSeconds, profile.TrafficSwerveMetres))
                     {
                         kind = ImpactKind.Wreck;
-                        Vector3 away = Vector3.ProjectOnPlane(hit.Direction, Vector3.up).normalized;
-                        VehicleEventLog.Impulse("wreck lift", rb, rb.worldCenterOfMass - away * WreckLever, Vector3.up * profile.WreckLiftNs);
-                        rb.AddForceAtPosition(Vector3.up * profile.WreckLiftNs, rb.worldCenterOfMass - away * WreckLever, ForceMode.Impulse);
                         if (fx != null) fx.Wreck(rb.transform, hit.Point);
                     }
                     if (fx != null) fx.Scorch(hit.Point, hit.Normal, rb.transform);
@@ -80,12 +103,13 @@ namespace VeyraCity.Gameplay
                 else
                 {
                     kind = ImpactKind.Body;
+                    if (rb.isKinematic && rb.TryGetComponent<ParkedCar>(out var parked)) parked.Wake();
                     if (!rb.isKinematic)
                     {
-                        if (VehicleEventLog.Enabled) VehicleEventLog.Impulse("weapon hit on a body", rb, hit.Point, hit.Direction * hit.Impulse);
-                        rb.AddForceAtPosition(hit.Direction * hit.Impulse, hit.Point, ForceMode.Impulse);
+                        VehicleEventLog.Impulse("weapon hit on a body", rb, at, push);
+                        rb.AddForceAtPosition(push, at, ForceMode.Impulse);
                     }
-                    else if (VehicleEventLog.Enabled) VehicleEventLog.Event("impulse", rb.name, hit.Point, $"weapon hit on a kinematic body: no push, {hit.Impulse:0} N*s ignored");
+                    else if (VehicleEventLog.Enabled) VehicleEventLog.Event("impulse", rb.name, hit.Point, "weapon hit on a kinematic body: no push");
                 }
                 if (hit.Damage > 0f && rb.TryGetComponent<CarDamage>(out var damage))
                 {
