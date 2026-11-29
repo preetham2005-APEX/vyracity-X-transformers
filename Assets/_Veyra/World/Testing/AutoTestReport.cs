@@ -15,6 +15,8 @@ namespace VeyraCity.Testing
         public string quality;
         public int vsync_count;
         public string route;
+        /// <summary>S1: true when the run drove with moving traffic and parked cars on (-veyraAutotestTraffic).</summary>
+        public bool traffic_mode;
         public float time_of_day;
         public float time_limit_s;
         public bool route_complete;
@@ -115,6 +117,8 @@ namespace VeyraCity.Testing
             public float distance_m;
             public int segments_completed;
             public int segments_total;
+            /// <summary>S1: segments that ended in a 30 s queue behind traffic or parked cars (traffic runs only; information, not a failure).</summary>
+            public int segments_queued;
         }
 
         [Serializable]

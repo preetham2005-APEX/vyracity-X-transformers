@@ -208,7 +208,10 @@ namespace VeyraCity.AI
 
         void Place(Signal s, Site site)
         {
-            float gy = WorldData.GroundHeight(site.Pos + Vector3.up * 4f, site.Pos.y);
+            // S1: from 4 m above its own street, not 34 m: a pole at a junction under an overpass stood on the deck (the R_BRIDGES C1
+            // "invisible wall" was a TrafficSignal on the C1 deck); the count says how many placements the old rule would have put up there
+            float gy = WorldData.GroundHeight(site.Pos + Vector3.up * 4f, site.Pos.y, VeyraCity.Core.VeyraLayers.WorldMask, 0f);
+            if (Mathf.Abs(WorldData.GroundHeight(site.Pos + Vector3.up * 4f, site.Pos.y) - gy) > 1.5f) VeyraCity.Core.FrameCost.Count("TrafficLights.underDeck");
             s.Root.transform.SetPositionAndRotation(new Vector3(site.Pos.x, gy, site.Pos.z), Quaternion.LookRotation(site.Facing, Vector3.up));
             s.Arm.localPosition = new Vector3(0f, 5.55f, 0f);
             s.Arm.localScale = new Vector3(site.Arm, 1f, 1f);

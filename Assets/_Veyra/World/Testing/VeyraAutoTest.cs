@@ -17,8 +17,9 @@ namespace VeyraCity.Testing
 {
     /// <summary>
     /// Card V0 runtime test runner, active only with <c>-autotest</c>:
-    /// <code>VeyraCity.exe -autotest &lt;seconds, 0 = until the route is complete&gt; -route &lt;name&gt; -statsPath &lt;file&gt; [-timeOfDay &lt;h&gt;] [-quality &lt;name&gt;] [-vsync 0|1] [-reviewCapture]</code>
-    /// Enters free roam (no traffic), binds a <see cref="RouteAutopilot"/> to the Arden Kite, drives every segment of the route
+    /// <code>VeyraCity.exe -autotest &lt;seconds, 0 = until the route is complete&gt; -route &lt;name&gt; -statsPath &lt;file&gt; [-timeOfDay &lt;h&gt;] [-quality &lt;name&gt;] [-vsync 0|1] [-reviewCapture] [-veyraAutotestTraffic]</code>
+    /// Enters free roam with no traffic and no parked cars (S1: the rules judge the road; <c>-veyraAutotestTraffic</c> turns both on and
+    /// reports queues as information), binds a <see cref="RouteAutopilot"/> to the Arden Kite, drives every segment of the route
     /// (each starts with a teleport onto the drivable surface at target speed), collects frame, memory, log and vehicle metrics,
     /// writes stats.json and quits. Frames in the 2 s after a teleport are reported separately (teleport_windows).
     /// </summary>
@@ -42,6 +43,11 @@ namespace VeyraCity.Testing
         public sealed class Options
         {
             public bool Enabled, ReviewCapture;
+            /// <summary>
+            /// -veyraAutotestTraffic (S1): drive the route with moving traffic and parked cars on; a 30 s wait behind them is a queue,
+            /// reported as information. Without it the route runs with both off and judges the road alone (BUG-154).
+            /// </summary>
+            public bool Traffic;
             public float Seconds;
             public string Route = "R_SMOKE", StatsPath, Quality, ReviewDir, ReviewFilter;
             public float TimeOfDay = float.NaN;
@@ -63,6 +69,7 @@ namespace VeyraCity.Testing
                         case "-quality": if (next != null) { o.Quality = next; i++; } break;
                         case "-vsync": if (TryF(next, out var vs)) { o.VSync = vs > 0.5f ? 1 : 0; i++; } break;
                         case "-reviewcapture": o.ReviewCapture = true; break;
+                        case "-veyraautotesttraffic": o.Traffic = true; break;
                         case "-reviewdir": if (next != null) { o.ReviewDir = next; i++; } break;
                         case "-reviewfilter": if (next != null) { o.ReviewFilter = next; i++; } break;
                     }
@@ -140,7 +147,7 @@ namespace VeyraCity.Testing
             report.route = opts.Route;
             report.time_limit_s = opts.Seconds;
             report.review_capture = opts.ReviewCapture ? "requested" : "not requested";
-            Debug.Log($"[AutoTest] start route={opts.Route} seconds={opts.Seconds} stats={opts.StatsPath} timeOfDay={(float.IsNaN(opts.TimeOfDay) ? "route default" : opts.TimeOfDay.ToString("0.0", CultureInfo.InvariantCulture))} quality={(string.IsNullOrEmpty(opts.Quality) ? "current" : opts.Quality)}");
+            Debug.Log($"[AutoTest] start route={opts.Route} seconds={opts.Seconds} streetLife={opts.Traffic} stats={opts.StatsPath} timeOfDay={(float.IsNaN(opts.TimeOfDay) ? "route default" : opts.TimeOfDay.ToString("0.0", CultureInfo.InvariantCulture))} quality={(string.IsNullOrEmpty(opts.Quality) ? "current" : opts.Quality)}");
 
             float wait = Time.realtimeSinceStartup;
             GameFlow gf;
@@ -172,6 +179,8 @@ namespace VeyraCity.Testing
             }
             report.time_of_day = float.IsNaN(opts.TimeOfDay) ? route.DefaultTimeOfDay : opts.TimeOfDay;
             var driver = gf.BeginAutomatedFreeRoam(report.time_of_day);
+            gf.SetStreetLife(opts.Traffic);   // S1: the road alone by default; traffic and parked cars only in a traffic run
+            report.traffic_mode = opts.Traffic;
             yield return null;
             yield return null;
             car = gf.PlayerCar;
@@ -243,7 +252,12 @@ namespace VeyraCity.Testing
                     if (el > limit) { cur.result = "timeout"; break; }
                     // waiting behind traffic (autopilot sees a vehicle in the lane) is not "stuck"; the time limit grows with it
                     bool queued = autopilot.ObstacleDistance >= 0f && autopilot.ObstacleDistance < 20f;
-                    if (car.State.Speed < 1f && queued) { waiting += Time.deltaTime; limit += Time.deltaTime; if (waiting > 30f) { cur.result = "blocked by traffic"; break; } }
+                    if (car.State.Speed < 1f && queued)
+                    {
+                        waiting += Time.deltaTime; limit += Time.deltaTime;
+                        // a traffic run reports a 30 s queue as information; with street life off nothing should block the lane
+                        if (waiting > 30f) { cur.result = opts.Traffic ? "queued (info)" : "blocked by traffic"; if (opts.Traffic) report.vehicle.segments_queued++; break; }
+                    }
                     else if (car.State.Speed < 1f && el > 4f) { stuck += Time.deltaTime; if (stuck > 6f) { cur.result = "stuck"; break; } }
                     else { stuck = 0f; if (car.State.Speed > 3f) waiting = 0f; }
                     if (TimeUp()) { cur.result = "time limit"; endReason = "time limit"; break; }

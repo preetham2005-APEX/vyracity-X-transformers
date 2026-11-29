@@ -38,7 +38,13 @@ Rule 'errors = 0'                  ($s.errors -eq 0) ("{0}{1}" -f $s.errors, $fi
 Rule 'spawned_on_road'             ($v.spawned_on_road -eq $true) ("spawn height above surface {0:0.00} m" -f $v.spawn_height_above_surface_m)
 Rule 'falls_below_surface = 0'     ($v.falls_below_surface -eq 0) ("{0}" -f $v.falls_below_surface)
 Rule 'invisible_wall_events = 0'   ($v.invisible_wall_events -eq 0) ("{0}" -f $v.invisible_wall_events)
-Rule 'segments all completed'      (($v.segments_total -gt 0) -and ($v.segments_completed -eq $v.segments_total)) ("{0}/{1}" -f $v.segments_completed, $v.segments_total)
+# S1: a traffic run (-veyraAutotestTraffic) reports 30 s queues behind traffic or parked cars as information, not as unfinished segments
+$queued = 0
+if ($s.traffic_mode -and $v.segments_queued) { $queued = [int]$v.segments_queued }
+$queuedNote = ''
+if ($queued -gt 0) { $queuedNote = " (+$queued queued behind traffic: info)" }
+Rule 'segments all completed'      (($v.segments_total -gt 0) -and (($v.segments_completed + $queued) -eq $v.segments_total)) ("{0}/{1}{2}" -f $v.segments_completed, $v.segments_total, $queuedNote)
+if ($s.traffic_mode) { Info 'traffic run' ("street life on: {0} segment(s) ended in a 30 s queue" -f $queued) }
 $m = $s.materials
 if ($m -and $m.audited) {
     $firstBad = ''

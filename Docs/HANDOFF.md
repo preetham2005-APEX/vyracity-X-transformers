@@ -5,28 +5,21 @@ Session-2 order: S0 (close P5) → S1 (route checks judge the road) → S2 (A1 r
 CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audit, width proposal).
 
 ## Done
-- **P5 / S0 committed** (2026-11-29, commit "P5: traffic and parked cars are physical bodies near the driven car; rolling wheels for
-  loose cars"). Evidence: `Logs/P5/final/`; PROJECT_STATUS row "P5"; BUG-176 and BUG-177 Fixed; BUG-174/178/180 statuses brought in
-  line; CLAUDE.md paths (D:) and measurement machine; `Docs/BRIEF_SESSION2.md`.
+- **P5 / S0 committed** (2026-11-29, a9ceb5a1d). Evidence `Logs/P5/final/`; PROJECT_STATUS row "P5"; BUG-176/177 Fixed.
+- **S1 committed** (2026-11-29, commit "S1: route checks judge the road ..."). Evidence `Logs/S1/`; PROJECT_STATUS row "S1"; BUG-154
+  Fixed, BUG-188 (street objects on decks) partly fixed. Routes with street life off: R_SMOKE 2/2, R_BRIDGES 14/14, R_DOWNTOWN_NIGHT 5/5,
+  0 walls, 0 airborne. `-veyraAutotestTraffic` = traffic run (queues are INFO).
 
-## Current card: S1 — route checks measure the road, not the traffic (BUG-154)
-Nothing started. Findings from the read-only review (2026-11-25):
-- Autotests already run with moving traffic off (`GameFlow.BeginAutomatedFreeRoam`). "Blocked by traffic"
-  (`World/Testing/VeyraAutoTest.cs:245-246`) comes from parked cars: `RouteAutopilot.VehicleAhead` sees any collider with a Rigidbody.
-- **World bug:** `WorldData.GroundHeight` casts from `p.y + 30 m`, so `ParkedCars.Spawn` (+3 m) and `TrafficLights.Place` (+4 m) put
-  street-level parked cars and signal poles on raised decks (R1 runs 10.5 m above 12 streets; C1 crosses the A5/A9/A12 junction). The
-  R_BRIDGES C1 seg-3 "invisible wall" contacts are `TrafficSignal` (`Logs/P0/Events_R_BRIDGES/player.log:1506`): a pole on the deck.
-- The autopilot drives 2.75 m off centre on 11 m collectors (`ClassInfo.WidthM·0.25`), traffic 1.7 m (`RoadPath.LaneOffset`); parked
-  cars stand 1 m clear of the traffic lane but in the autopilot's path. Leave the autopilot offset (a test asserts it; MW/EX medians).
-
-### Exact next steps (S1)
-1. `WorldData.GroundHeight(p, fallback, mask, float above = 30f)`; `ParkedCars.Spawn` and `TrafficLights.Place` pass `above: 0f` (cast from
-   just above their own street). Log how many signals moved > 1.5 m.
-2. `ParkedCars` slot build: guard + log "slots skipped: no room beside the lane" (expected 0).
-3. `GameFlow.SetStreetLife(bool)` (traffic + parked cars); `VeyraAutoTest` calls it with false by default; `-veyraAutotestTraffic` turns
-   both on, records `traffic_mode` and `segments_queued` in stats.json, and a 30 s wait becomes `queued (info)`. `Tools/verify_run.ps1`
-   treats queued segments as INFO in traffic mode. Document it in `run_autotest.cmd` and PROJECT_STATUS.
-4. Build; run R_SMOKE, R_BRIDGES, R_DOWNTOWN_NIGHT with `-veyraPhysicsLog` (+ verify), one `-veyraAutotestTraffic` run; look at R1/C1 decks.
+## Current card: S2 — remaining Phase-1 road defects
+Nothing started. What is left for "all three routes pass their driving rules":
+- **BUG-052 / H2 spawn:** R_BRIDGES fails only `spawned_on_road`, segment 4 (H2 0 → 1500) at s≈24, Unity (3128, 166, 2463): 0 wheels
+  grounded, 0.1 m above dry asphalt at the settle check (identical in P0). Probe the drive surface at H2 s 0-40.
+- **BUG-187 / A1 ramp** (s 2041-2050, Unity (-69, 30, 602)): candidates `World/Generated/Fixes/Patch_A1_2037` (8 m ramp from
+  `RoadProfileApply.cs:148-173`) or the `DriveSurface` junction blend with R1 (`DriveSurface.cs:287-326`). Add a strip probe to
+  `Editor/RoadWallProbe.cs` (batch `BatchRun`) → `Logs/S2/a1_ramp_probe.csv`; fix at the generator; rebuild only through
+  `DriveSurface.BatchBuild` (never `CityBuilder.Build`); prove with `VehicleController.RoadDamperSpeedLimit` made a static field and a
+  `-veyraRoadDamperLimit 3` QA flag; `DriveSurface.BatchValidate` ≥ 99.5 %.
+- The C1 seg-3 wall is gone since S1 (it was a signal pole on the deck).
 
 ## How to run things (this laptop)
 - Free commit first: `(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory` (≥ 6 GB for a build, ≥ 4.5 GB for a player; the C: page

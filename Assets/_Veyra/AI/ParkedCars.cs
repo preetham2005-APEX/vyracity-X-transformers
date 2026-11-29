@@ -61,12 +61,16 @@ namespace VeyraCity.AI
         {
             if (Prefabs == null || Prefabs.Length == 0) { built = true; yield break; }
             var roads = WorldData.Roads;
-            int sinceYield = 0;
+            int sinceYield = 0, noRoom = 0;
             for (int r = 0; r < roads.Count; r++)
             {
                 var road = roads[r];
                 if (!ParkingClasses.Contains(road.Data.cls) || road.Path.Closed) continue;
                 if (road.Data.width < 7f) continue;      // too narrow to park and still drive
+                // S1: a parked car (centre 0.95 m inside the kerb, 1.9 m wide) must leave the driving lanes clear: its inner side stays
+                // outside the outermost lane of RoadPath.LaneOffset's layout, or that road gets no parking
+                int lanes = Mathf.Max(1, road.Data.lanes);
+                if (road.HalfWidth - 1.9f < lanes * Mathf.Min(3.4f, road.Data.width / (2f * lanes))) { noRoom++; continue; }
                 float len = road.Path.Length;
                 int k = 0;
                 for (float s = 22f; s < len - 22f; s += Spacing, k++)
@@ -99,7 +103,7 @@ namespace VeyraCity.AI
                 }
             }
             built = true;
-            Debug.Log($"[ParkedCars] {slots.Count} kerbside slots on {roads.Count} roads");
+            Debug.Log($"[ParkedCars] {slots.Count} kerbside slots on {roads.Count} roads; {noRoom} parking roads skipped: no room beside the driving lanes");
         }
 
         static bool NearStructure(RoadPath road, float s, float reach)
@@ -246,7 +250,10 @@ namespace VeyraCity.AI
             var rollingBody = go.GetComponent<RollingBody>();
             if (rollingBody != null) rollingBody.Brake = 1f;
             Vector3 p = sl.Pos;
-            p.y = WorldData.GroundHeight(p + Vector3.up * 3f, p.y) + 0.02f;
+            // S1: from 3 m above its own street, not 33 m: street slots under R1 / C1 put parked cars on the motorway deck
+            float street = WorldData.GroundHeight(p + Vector3.up * 3f, p.y, VeyraCity.Core.VeyraLayers.WorldMask, 0f);
+            if (Mathf.Abs(WorldData.GroundHeight(p + Vector3.up * 3f, p.y) - street) > 1.5f) VeyraCity.Core.FrameCost.Count("ParkedCars.underDeck");
+            p.y = street + 0.02f;
             go.transform.SetPositionAndRotation(p, Quaternion.LookRotation(sl.Dir, Vector3.up));
             body.position = go.transform.position;
             body.rotation = go.transform.rotation;

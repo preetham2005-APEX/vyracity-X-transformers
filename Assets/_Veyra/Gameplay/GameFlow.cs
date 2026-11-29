@@ -49,6 +49,17 @@ namespace VeyraCity.Gameplay
         /// Automated tests (VeyraAutoTest, card V0): free roam from home with no traffic, clear weather and a fixed time of
         /// day, so runs are repeatable. Returns the player's driver so the test can bind its own intent source.
         /// </summary>
+        /// <summary>
+        /// S1: street life for automated route runs, moving traffic and parked cars together. The autotest judges the road with both off
+        /// (parked cars in the autopilot's path were the "blocked by traffic" segments, BUG-154); -veyraAutotestTraffic turns both on.
+        /// </summary>
+        public void SetStreetLife(bool on)
+        {
+            if (traffic != null) { traffic.Active = on; if (!on) traffic.Clear(); }
+            var parked = GetComponentInChildren<ParkedCars>();
+            if (parked != null) parked.Active = on;
+        }
+
         public VehicleDriver BeginAutomatedFreeRoam(float timeOfDay)
         {
             automated = true;

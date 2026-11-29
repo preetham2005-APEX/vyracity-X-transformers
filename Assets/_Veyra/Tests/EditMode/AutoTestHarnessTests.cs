@@ -24,6 +24,8 @@ namespace VeyraCity.Tests
             Assert.IsTrue(o.ReviewCapture);
             Assert.IsFalse(VeyraAutoTest.Options.Parse(new[] { "VeyraCity.exe" }).Enabled);
             Assert.AreEqual(0f, VeyraAutoTest.Options.Parse(new[] { "-autotest", "0", "-route", "R_BRIDGES" }).Seconds);
+            Assert.IsFalse(o.Traffic, "S1: a route run judges the road alone: no traffic, no parked cars");
+            Assert.IsTrue(VeyraAutoTest.Options.Parse(new[] { "-autotest", "0", "-veyraAutotestTraffic" }).Traffic, "unless it asks for street life");
         }
 
         static RoadRecord StraightEastRoad(string cls, float lengthM)

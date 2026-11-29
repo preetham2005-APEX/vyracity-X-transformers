@@ -361,10 +361,14 @@ namespace VeyraCity.World
             return null;
         }
 
-        /// <summary>Ground height by raycast (world colliders), falling back to <paramref name="fallback"/>.</summary>
-        public static float GroundHeight(Vector3 p, float fallback, int mask = VeyraCity.Core.VeyraLayers.WorldMask)
+        /// <summary>
+        /// Ground height by raycast (world colliders) from <paramref name="above"/> m above <paramref name="p"/> down to 50 m below it,
+        /// falling back to <paramref name="fallback"/>. The default 30 m finds the ground from high above; a caller that knows its own level
+        /// (a kerbside slot or a signal on a street under an overpass) passes 0, so the deck above is not taken for its ground (S1).
+        /// </summary>
+        public static float GroundHeight(Vector3 p, float fallback, int mask = VeyraCity.Core.VeyraLayers.WorldMask, float above = 30f)
         {
-            if (Physics.Raycast(new Vector3(p.x, p.y + 30f, p.z), Vector3.down, out var hit, 80f, mask, QueryTriggerInteraction.Ignore))
+            if (Physics.Raycast(new Vector3(p.x, p.y + above, p.z), Vector3.down, out var hit, above + 50f, mask, QueryTriggerInteraction.Ignore))
                 return hit.point.y;
             return fallback;
         }
