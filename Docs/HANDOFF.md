@@ -24,19 +24,19 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
 - **CB16 + CB17 committed** (2026-11-30, 26fe647ce): recoil, flash, heat glow; tracers, impacts by kind, destruction FX. Evidence
   `Logs/CB16/`, `Screenshots/2026-11-30_CB16/` (frame clips `clip_shot_*`, `clip_hit_*`; sheets made with `Tools/contact_sheet.py`).
 
-## Current card: S4 rest — CAM-Q + CB19-Q (code written, not yet run or committed)
-- CAM-Q (`Gameplay/ChaseCamera.cs`, `GameFlow.cs`, `GameData.cs`, `Tools/Blender/process_downloaded_car.py`): `SetMode` blends 0.4 s
-  (start pose kept in the car's space); `Combat` framing 2.4 m up / 7 m back / look 1.2 m up 10 m ahead while the turret is out;
-  per-car `HoodEyeFor` (Cam_Hood empty, else 0.35 m over the own colliders at a quarter length ahead, raised until 0.2 m clear);
-  `LateUpdate` → public `Tick(dt)`; look-back from `PlayerDriverInput.LookBackHeld` (edge-written in `GameFlow.Update`);
-  `SettingsData.CameraMode` saved on cycle and applied at start; Blender script adds Cam_Hood / Cam_Bumper / Cam_Driver empties
-  (syntax-checked only, not run in Blender).
-- CB19-Q (`UI/HudController.cs`, `GameFlow.cs`, `VehicleCombatSystem.cs`, `VehicleHealth.cs`): HULL / CELL bars + weapon state above
-  the cluster, centre reticle, lock bracket (red in the aim cone), hit / kill markers (`Landed` event, same step as the impact),
-  damage arcs (`VehicleHealth.Damaged`), toasts in a top band (0.70-0.855) merging repeats ("NEAR MISS ×4  +20").
-- Tests: `Tests/EditMode/CameraHudTests.cs` (new). Run: `powershell -ExecutionPolicy Bypass -File Logs\CAMQ\run.ps1`
-  (Tests, Build, Combat with clips, CameraTour; P0 baseline: 1240 own-car frames, all 62 bonnet views).
-- Then S5 (road corridor audit `Editor/RoadCorridorAudit.cs` on `VeyraCity.unity` in batch, alone; width proposal to the user).
+- **CAM-Q committed** (d409f5b16) and **CB19-Q committed** (c264d78c9), 2026-11-30: camera blends, combat framing, per-car bonnet eye
+  (camera tour 0 own-car frames, was 1,240), look-back, saved mode; combat HUD and the toast band. Evidence `Logs/CAMQ/`,
+  `Screenshots/2026-11-30_CAMQ/`. Polish left: bigger hit ticks; bonnet eye high over convex hulls; camera collision vs kinematic bodies.
+
+- **S5 committed** (2026-11-30): RD1 audit `Editor/RoadCorridorAudit.cs` (16,556 samples, `Logs/RD1/`) and the RD2 proposal
+  `Docs/RD2_WIDTH_PROPOSAL.md` (`Tools/rd2_width_proposal.py`). Re-run: `powershell -ExecutionPolicy Bypass -File Logs\RD1\run.ps1`
+  (loads the whole city: alone, ≥ 6 GB free), then `python Tools/rd2_width_proposal.py` from Git Bash (PowerShell has no `python`).
+
+## Next
+- **Waiting for the user:** which road widths to build (RD2 table). The rebuild (drive surface, markings, sidewalks, spawn offsets for
+  CSV-placed props) is its own card, never through `CityBuilder.Build`.
+- Deferred S2 (below), then the polish items: bigger hit ticks, bonnet eye vs convex hulls, camera collision vs kinematic bodies,
+  crash-damage tuning for human play (the autopilot wrecked itself at Δv 10-23 m/s in CB11), enemies that fight back (BUG-181).
 
 ## Deferred: S2 — remaining Phase-1 road defects
 What is left for "all three routes pass their driving rules":
