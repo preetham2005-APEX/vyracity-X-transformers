@@ -79,6 +79,7 @@ namespace VeyraCity.Tests
                 Combat.Tick(H.Dt);
                 Form.Tick(H.Dt);
                 H.Step();
+                Combat.Step(H.Dt);   // CB13: projectiles fly per physics step
             }
         }
 

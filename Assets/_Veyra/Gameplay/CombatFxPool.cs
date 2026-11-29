@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 using VeyraCity.AI;
+using VeyraCity.Core;
 using VeyraCity.World;
 using Random = UnityEngine.Random;
 
@@ -14,7 +15,7 @@ namespace VeyraCity.Gameplay
     /// cars (CB 3.3), one muzzle light, a shot source and a few impact sources.
     /// Materials come from the library: the bolts and scorch marks use the shared FX templates with a property block,
     /// the particles use runtime copies of the particle template (RuntimeMaterials). The sounds are synthesized
-    /// (no third-party audio). <see cref="Tick"/> moves everything and reports arrived bolts. Nothing allocates after
+    /// (no third-party audio). <see cref="Step"/> moves the projectiles and reports what they hit (CB13); <see cref="Tick"/> runs the timed effects. Nothing allocates after
     /// <see cref="Create"/>.
     /// </summary>
     public sealed class CombatFxPool : MonoBehaviour
@@ -27,15 +28,18 @@ namespace VeyraCity.Gameplay
         const int DeployRingSparks = 28;
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor"), BaseMap = Shader.PropertyToID("_BaseMap");
 
+        /// <summary>CB13: a simulated projectile (it used to fly to a hit decided at fire time).</summary>
         struct Bolt
         {
             public Transform T;
-            public bool Active, HasHit;
-            public Vector3 Origin, End, LocalPoint, LocalNormal;
+            public bool Active;
+            public Vector3 Pos, Vel;
             public float Travelled;
-            public Transform Target;
-            public LaserImpact Hit;
+            public Rigidbody Ignore;   // the shooter's own body: a shot leaving it does not hit it
+            public LaserImpact Shot;   // direction, dent strength and shooter; the hit fills the rest
         }
+
+        static readonly RaycastHit[] sweepHits = new RaycastHit[16];
 
         CombatFormProfile profile;
         Action<LaserImpact> arrived;
@@ -254,52 +258,86 @@ namespace VeyraCity.Gameplay
             return m;
         }
 
-        /// <summary>Starts a bolt from the muzzle to the end point. With a hit, the end point rides on the hit
-        /// collider (a moving car stays hit) and <c>onArrived</c> fires when the bolt gets there.</summary>
-        public void Launch(Vector3 origin, Vector3 end, bool hasHit, in LaserImpact hit)
+        /// <summary>
+        /// CB13: fires a projectile from <paramref name="origin"/> at <paramref name="velocity"/> (the muzzle speed plus the shooter's
+        /// velocity). <see cref="Step"/> moves it every physics step and reports what it meets through <c>onArrived</c>; nothing is
+        /// decided at fire time, so a moving target can be missed and a wall in the way takes the shot.
+        /// </summary>
+        public void Launch(Vector3 origin, Vector3 velocity, in LaserImpact shot)
         {
             int k = -1;
             for (int i = 0; i < bolts.Length; i++)
                 if (!bolts[i].Active) { k = i; break; }
-            if (k < 0)
-            {
-                k = 0;                       // pool full (it never is at the default fire rate): land the oldest now
-                Land(ref bolts[0]);
-            }
+            if (k < 0) { k = 0; Expire(ref bolts[0]); }   // pool full (it never is at the default fire rate): the oldest goes, no hit
             ref Bolt b = ref bolts[k];
             b.Active = true;
-            b.HasHit = hasHit;
-            b.Origin = origin;
-            b.End = end;
+            b.Pos = origin;
+            b.Vel = velocity;
             b.Travelled = 0f;
-            b.Hit = hit;
-            b.Target = hasHit && hit.Collider != null ? hit.Collider.transform : null;
-            if (b.Target != null)
-            {
-                b.LocalPoint = b.Target.InverseTransformPoint(hit.Point);
-                b.LocalNormal = b.Target.InverseTransformDirection(hit.Normal);
-            }
-            Vector3 d = end - origin;
-            b.T.SetPositionAndRotation(origin, d.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(d) : Quaternion.identity);
+            b.Shot = shot;
+            b.Ignore = shot.Shooter != null ? shot.Shooter.Body : null;
+            b.T.SetPositionAndRotation(origin, velocity.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(velocity) : Quaternion.identity);
             b.T.localScale = new Vector3(profile.BoltWidth, profile.BoltWidth, 0.05f);
             b.T.gameObject.SetActive(true);
             ActiveBolts++;
         }
 
-        void Land(ref Bolt b)
+        void Expire(ref Bolt b)
         {
             if (!b.Active) return;
             b.Active = false;
             b.T.gameObject.SetActive(false);
             ActiveBolts--;
-            if (!b.HasHit) return;
-            var hit = b.Hit;
-            if (b.Target != null)
+        }
+
+        /// <summary>
+        /// CB13: one physics step of every projectile: a sphere of <see cref="CombatFormProfile.BoltRadius"/> swept from where it is to where
+        /// it will be (so no thin wall is skipped however fast it flies), the nearest hit that is not the shooter taking the shot; a walker
+        /// (walkers have no colliders) nearer than that takes it instead. Allocation-free.
+        /// </summary>
+        public void Step(float dt, Pedestrians walkers)
+        {
+            if (dt <= 0f || ActiveBolts == 0) return;
+            bool people = walkers != null && walkers.enabled && walkers.gameObject.activeInHierarchy;
+            float radius = Mathf.Max(0.01f, profile.BoltRadius);
+            for (int i = 0; i < bolts.Length; i++)
             {
-                hit.Point = b.Target.TransformPoint(b.LocalPoint);
-                hit.Normal = b.Target.TransformDirection(b.LocalNormal);
+                ref Bolt b = ref bolts[i];
+                if (!b.Active) continue;
+                Vector3 move = b.Vel * dt;
+                float dist = move.magnitude;
+                if (dist < 1e-5f) { Expire(ref b); continue; }
+                Vector3 dir = move / dist;
+                int n = Physics.SphereCastNonAlloc(b.Pos, radius, dir, sweepHits, dist, VeyraLayers.CombatMask, QueryTriggerInteraction.Ignore);
+                int best = -1;
+                for (int k = 0; k < n; k++)
+                    if ((b.Ignore == null || sweepHits[k].rigidbody != b.Ignore) && (best < 0 || sweepHits[k].distance < sweepHits[best].distance)) best = k;
+                float reach = best >= 0 ? sweepHits[best].distance : dist;
+                var impact = b.Shot;
+                impact.Direction = dir;
+                if (people && walkers.Raycast(b.Pos, dir, reach, out float walkerDistance, out int walker))
+                {
+                    impact.Point = b.Pos + dir * walkerDistance; impact.Normal = -dir; impact.HitWalker = true; impact.Walker = walker;
+                    Expire(ref b);
+                    arrived?.Invoke(impact);
+                    continue;
+                }
+                if (best >= 0)
+                {
+                    var h = sweepHits[best];
+                    bool inside = h.distance <= 0f;   // the sweep started inside the collider: no contact point is reported
+                    impact.Point = inside ? b.Pos : h.point; impact.Normal = inside ? -dir : h.normal;
+                    impact.Collider = h.collider; impact.Body = h.rigidbody;
+                    Expire(ref b);
+                    arrived?.Invoke(impact);
+                    continue;
+                }
+                b.Pos += move;
+                b.Travelled += dist;
+                if (b.Travelled >= profile.RangeMetres) { Expire(ref b); continue; }
+                b.T.SetPositionAndRotation(b.Pos, Quaternion.LookRotation(dir));
+                b.T.localScale = new Vector3(profile.BoltWidth, profile.BoltWidth, Mathf.Clamp(b.Travelled, 0.05f, profile.BoltLength));
             }
-            arrived?.Invoke(hit);
         }
 
         /// <summary>Muzzle flash, light and shot sound.</summary>
@@ -444,27 +482,9 @@ namespace VeyraCity.Gameplay
             if (deploying) shotSource.PlayOneShot(powerUp, 0.55f * volume);
         }
 
-        /// <summary>Moves the bolts (landing the ones that arrive) and fades the muzzle light.</summary>
+        /// <summary>Fades the muzzle light and runs the timed effects (the projectiles move in <see cref="Step"/>).</summary>
         public void Tick(float dt)
         {
-            float speed = Mathf.Max(10f, profile.BoltSpeed);
-            for (int i = 0; i < bolts.Length; i++)
-            {
-                ref Bolt b = ref bolts[i];
-                if (!b.Active) continue;
-                Vector3 end = b.Target != null ? b.Target.TransformPoint(b.LocalPoint) : b.End;
-                Vector3 path = end - b.Origin;
-                float dist = path.magnitude;
-                b.Travelled += speed * dt;
-                if (b.Travelled >= dist)
-                {
-                    Land(ref b);
-                    continue;
-                }
-                Vector3 dir = path / Mathf.Max(1e-4f, dist);
-                b.T.SetPositionAndRotation(b.Origin + dir * b.Travelled, Quaternion.LookRotation(dir));
-                b.T.localScale = new Vector3(profile.BoltWidth, profile.BoltWidth, Mathf.Clamp(b.Travelled, 0.05f, profile.BoltLength));
-            }
             if (flashLight.enabled)
             {
                 flashAge += dt;

@@ -16,13 +16,14 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
 - **CB11 committed** (2026-11-30): vehicle health and destruction for the player, rivals, traffic and parked cars. Evidence `Logs/CB11/`.
   `TrafficHitsToWreck` stays only as the fallback for traffic bodies without health (QA / test bodies).
 
-## Current card: CB13 — real projectiles
-Nothing started. Design (session-2 plan, `C:\Users\TALLA SHREYAS\.claude\plans\snuggly-floating-stroustrup.md`): pooled simulated bolts
-at `BoltSpeed` 220 m/s (asset too, now 420) + the shooter's velocity, swept every physics step with `Physics.SphereCastNonAlloc`
-(radius 0.1, `CombatMask`, ignoring the shooter) and `Pedestrians.Raycast`; the homing code (`Target`, `LocalPoint`, `Land`) goes;
-`CombatMath.Intercept` for the auto-aim lead (kinematic traffic velocity = `Forward·Speed`); keep the energy cell, fire rate, alternating
-barrels, 0 allocations per shot, `Fired` / `Impact`; tests ≥ 18/20 hits on a car crossing at 60 m/s 40 m out, no tunnelling through a
-0.2 m wall; TuningVersion bump.
+- **CB13 committed** (2026-11-30): real projectiles with a leading auto-aim. Evidence `Logs/CB13/`.
+
+## Current card: CB14 — weapon rules (+ S6 right after, its own commit)
+Nothing started. `RaceDefinition.WeaponsAllowed` (default false); `GameFlow` keeps a `rivalCars` list bound to the weapon, a static
+`WeaponsLive(state, paused, menuOpen, race)` (true only in free roam, or in a race that allows weapons) and `SyncWeapons()` writing
+`VehicleCombatSystem.WeaponsFree` in `Update` and at the end of `StartRace`; test `WeaponsLive_OnlyInFreeRoamOrAllowedRaces`. Then S6:
+the rival pool in `StartRace` filters `c.Model != null` (strata, volkhart, hammerhead, sovereign, vento stay in the dealer), BUG_TRACKER
+entry for an art card. Then CB15 (turret follows `VehicleBodyLean`), S4, S5 (see the session-2 plan).
 
 ## Deferred: S2 — remaining Phase-1 road defects
 What is left for "all three routes pass their driving rules":

@@ -167,7 +167,7 @@ namespace VeyraCity.EditorTools
                 void Run(float seconds)
                 {
                     int n = h.StepsFor(seconds);
-                    for (int i = 0; i < n; i++) { combat.Tick(h.Dt); form.Tick(h.Dt); h.Step(); }
+                    for (int i = 0; i < n; i++) { combat.Tick(h.Dt); form.Tick(h.Dt); h.Step(); combat.Step(h.Dt); }   // CB13: projectiles fly per physics step
                 }
 
                 void Burst(float seconds)
@@ -312,6 +312,7 @@ namespace VeyraCity.EditorTools
                 {
                     sw.Restart();
                     combat.Tick(0.01f);
+                    combat.Step(0.01f);   // CB13: the projectile sweeps are part of the weapon's cost
                     sw.Stop();
                     double ms = sw.Elapsed.TotalMilliseconds;
                     total += ms;

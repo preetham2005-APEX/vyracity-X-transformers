@@ -43,5 +43,27 @@ namespace VeyraCity.Gameplay
             float flat = Mathf.Sqrt(local.x * local.x + local.z * local.z);
             return new Vector2(Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg, -Mathf.Atan2(local.y, flat) * Mathf.Rad2Deg);
         }
+
+        /// <summary>
+        /// CB13: where to aim from <paramref name="from"/> so a projectile leaving at <paramref name="speed"/> along the aim plus the
+        /// shooter's velocity meets a target at <paramref name="at"/> moving at <paramref name="targetVelocity"/> (both straight lines):
+        /// the earliest positive time of |p + v t| = speed t, with p and v relative to the shooter. No solution (a target outrunning the
+        /// shot): the target itself.
+        /// </summary>
+        public static Vector3 Intercept(Vector3 from, Vector3 shooterVelocity, Vector3 at, Vector3 targetVelocity, float speed)
+        {
+            Vector3 p = at - from, v = targetVelocity - shooterVelocity;
+            float a = Vector3.Dot(v, v) - speed * speed, b = 2f * Vector3.Dot(p, v), c = Vector3.Dot(p, p);
+            float t;
+            if (Mathf.Abs(a) < 1e-4f) t = b < 0f ? -c / b : -1f;
+            else
+            {
+                float disc = b * b - 4f * a * c;
+                if (disc < 0f) return at;
+                float sq = Mathf.Sqrt(disc), t1 = (-b - sq) / (2f * a), t2 = (-b + sq) / (2f * a);
+                t = t1 > 0f && (t1 < t2 || t2 <= 0f) ? t1 : t2;
+            }
+            return t > 0f ? at + v * t : at;
+        }
     }
 }

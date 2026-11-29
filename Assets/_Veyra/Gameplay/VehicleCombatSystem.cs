@@ -34,6 +34,7 @@ namespace VeyraCity.Gameplay
         bool ownsProfile;
         CombatMath.WeaponState weapon;
         Rigidbody target;
+        TrafficCar targetCar;   // CB13: a kinematic traffic target's motion is its lane speed, not its rigidbody's velocity
         int targetWalker = -1;
         readonly int[] hitsByKind = new int[5];   // by ImpactKind
         float aimYaw, aimPitch, scanTimer, sinceMuzzleAlarm = 99f;
@@ -92,6 +93,20 @@ namespace VeyraCity.Gameplay
             if (!ManualTick) Tick(Time.deltaTime);
         }
 
+        void FixedUpdate()
+        {
+            if (!ManualTick) Step(Time.fixedDeltaTime);
+        }
+
+        /// <summary>CB13: one physics step of the projectiles in flight (public so script-simulated tests can drive it).</summary>
+        public void Step(float dt)
+        {
+            if (fx == null) return;
+            long t0 = FrameCost.Start();
+            fx.Step(dt, walkers);
+            FrameCost.Stop("Combat", t0);
+        }
+
         /// <summary>One frame of the weapon. With dt = 0 (paused) the intent is drained and nothing moves.</summary>
         public void Tick(float dt)
         {
@@ -129,7 +144,13 @@ namespace VeyraCity.Gameplay
             float wantYaw = 0f, wantPitch = profile.RestDepressionDeg;
             Vector3 aimAt = default;
             bool tracking = false;
-            if (target != null) { aimAt = target.worldCenterOfMass; tracking = true; }
+            if (target != null)
+            {
+                // CB13: lead it: the shot is a projectile now, so aim where the target will be when the shot gets there
+                Vector3 targetVel = target.isKinematic && targetCar != null ? targetCar.Forward * targetCar.Speed : target.linearVelocity;
+                aimAt = CombatMath.Intercept(turret.Pitch.position, vehicle.Body.linearVelocity, target.worldCenterOfMass, targetVel, Mathf.Max(10f, profile.BoltSpeed));
+                tracking = true;
+            }
             else if (targetWalker >= 0)
             {
                 tracking = walkers != null && walkers.ChestOf(targetWalker, out aimAt);
@@ -173,6 +194,8 @@ namespace VeyraCity.Gameplay
                 }
             if (target != null && (!Cast(from, target.worldCenterOfMass - from, profile.RangeMetres, out var hit) || hit.rigidbody != target))
                 target = null;   // something is in the way
+            targetCar = null;
+            if (target != null) target.TryGetComponent(out targetCar);
             // CB 4.2: no vehicle in reach and the trigger held: the walker nearest the centre of a narrower cone, if nothing
             // solid stands between (walkers have no colliders, so any physics hit short of them blocks the shot)
             if (target == null && firing && walkers != null && walkers.enabled && walkers.gameObject.activeInHierarchy
@@ -199,32 +222,10 @@ namespace VeyraCity.Gameplay
             Vector3 dir = muzzle.forward;
             barrel ^= 1;
             Vector3 origin = muzzle.position + muzzle.right * ((barrel == 0 ? -0.10f : 0.10f) * muzzle.lossyScale.x);
-            var impact = default(LaserImpact);
-            Vector3 end = origin + dir * profile.RangeMetres;
-            bool hasHit = Cast(origin, dir, profile.RangeMetres, out var h);
-            if (hasHit)
-            {
-                end = h.point;
-                impact = new LaserImpact
-                {
-                    Point = h.point, Normal = h.normal, Direction = dir, Collider = h.collider, Body = h.rigidbody,
-                    Damage = profile.DamageStrength, Shooter = vehicle,
-                };
-            }
+            // CB13: a projectile at the muzzle speed plus the car's own velocity; what it hits is found in flight (CombatFxPool.Step)
+            fx.Launch(origin, dir * Mathf.Max(10f, profile.BoltSpeed) + vehicle.Body.linearVelocity,
+                      new LaserImpact { Direction = dir, Damage = profile.DamageStrength, Shooter = vehicle });
             bool people = walkers != null && walkers.enabled && walkers.gameObject.activeInHierarchy;
-            // CB 3.2: a walker in front of whatever the ray met takes the shot
-            if (people && walkers.Raycast(origin, dir, hasHit ? Vector3.Distance(origin, h.point) : profile.RangeMetres,
-                                          out float walkerDistance, out int walker))
-            {
-                end = origin + dir * walkerDistance;
-                impact = new LaserImpact
-                {
-                    Point = end, Normal = -dir, Direction = dir, HitWalker = true, Walker = walker,
-                    Damage = profile.DamageStrength, Shooter = vehicle,
-                };
-                hasHit = true;
-            }
-            fx.Launch(origin, end, hasHit, impact);
             fx.Muzzle(origin, dir);
             if (people && sinceMuzzleAlarm >= 0.4f)
             {

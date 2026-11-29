@@ -115,7 +115,7 @@ namespace VeyraCity.Tests
                 r.Run(0.5f);   // warm-up: pools in use, the FrameCost slot registered
                 var combat = r.Combat;
                 int before = combat.ShotsFired;
-                Assert.That(() => { for (int i = 0; i < 60; i++) combat.Tick(0.01f); }, Is.Not.AllocatingGCMemory());
+                Assert.That(() => { for (int i = 0; i < 60; i++) { combat.Tick(0.01f); combat.Step(0.01f); } }, Is.Not.AllocatingGCMemory());   // CB13: and the projectile sweeps
                 Assert.Greater(combat.ShotsFired, before + 3, "it kept firing while measured");
             }
         }
@@ -176,6 +176,87 @@ namespace VeyraCity.Tests
                 r.Trigger.Toggle = true;
                 r.Run(r.Combat.Profile.RetractSeconds + 0.2f);
                 Assert.AreEqual(1, r.Combat.Fx.TransformFlashes, "stowing only plays the servo");
+            }
+        }
+
+        [Test]
+        public void LeadShots_HitACarCrossingAt60mps_40mOut()
+        {
+            // CB13: shots are projectiles now; aimed at the intercept point they meet a car crossing the line of fire at 60 m/s, 40 m out
+            CombatTestRig.ActivateLibrary();
+            var profile = ScriptableObject.CreateInstance<CombatFormProfile>();
+            var car = new GameObject("Crossing");
+            var col = car.AddComponent<BoxCollider>();
+            col.size = new Vector3(1.8f, 1.4f, 4.4f);
+            var rb = car.AddComponent<Rigidbody>();
+            rb.useGravity = false;
+            rb.mass = 1500f;
+            int hits = 0;
+            var fx = CombatFxPool.Create(profile, h => { if (h.Body == rb) hits++; });
+            var mode = Physics.simulationMode;
+            Physics.simulationMode = SimulationMode.Script;
+            try
+            {
+                var muzzle = new Vector3(800f, 1.5f, 0f);
+                for (int shot = 0; shot < 20; shot++)
+                {
+                    var start = new Vector3(770f + shot * 0.37f, 1.5f, 40f);   // nose along +x: driving across, 40 m ahead
+                    rb.position = start; car.transform.position = start;
+                    rb.rotation = car.transform.rotation = Quaternion.LookRotation(Vector3.right);
+                    rb.linearVelocity = Vector3.right * 60f;
+                    rb.angularVelocity = Vector3.zero;
+                    Physics.SyncTransforms();
+                    Vector3 aim = CombatMath.Intercept(muzzle, Vector3.zero, rb.worldCenterOfMass, rb.linearVelocity, profile.BoltSpeed);
+                    Vector3 dir = (aim - muzzle).normalized;
+                    fx.Launch(muzzle, dir * profile.BoltSpeed, new LaserImpact { Direction = dir });
+                    for (int k = 0; k < 100 && fx.ActiveBolts > 0; k++) { Physics.Simulate(0.01f); fx.Step(0.01f, null); }
+                }
+                Debug.Log($"[CB13] car crossing at 60 m/s, 40 m out: {hits}/20 led shots hit");
+                Assert.GreaterOrEqual(hits, 18, "at least 90 % of the led shots hit");
+            }
+            finally
+            {
+                Physics.simulationMode = mode;
+                Object.DestroyImmediate(car);
+                Object.DestroyImmediate(fx.gameObject);
+                Object.DestroyImmediate(profile);
+            }
+        }
+
+        [TestCase(0.01f)]
+        [TestCase(0.02f)]
+        public void Projectile_DoesNotTunnelThroughAThinWall(float dt)
+        {
+            // CB13: at 280 m/s a shot moves 2.8-5.6 m per physics step; the swept sphere still meets a 0.2 m wall, never the crate behind it
+            CombatTestRig.ActivateLibrary();
+            var profile = ScriptableObject.CreateInstance<CombatFormProfile>();
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.transform.position = new Vector3(900f, 1.5f, 30f);
+            wall.transform.localScale = new Vector3(6f, 3f, 0.2f);
+            var crate = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            crate.transform.position = new Vector3(900f, 1.5f, 34f);
+            crate.transform.localScale = Vector3.one * 2f;
+            var wallCol = wall.GetComponent<Collider>();
+            var crateCol = crate.GetComponent<Collider>();
+            int onWall = 0, onCrate = 0;
+            var fx = CombatFxPool.Create(profile, h => { if (h.Collider == wallCol) onWall++; else if (h.Collider == crateCol) onCrate++; });
+            try
+            {
+                Physics.SyncTransforms();
+                for (int shot = 0; shot < 10; shot++)
+                {
+                    fx.Launch(new Vector3(898.5f + shot * 0.3f, 1.5f, 0f), Vector3.forward * 280f, new LaserImpact { Direction = Vector3.forward });
+                    for (int k = 0; k < 100 && fx.ActiveBolts > 0; k++) fx.Step(dt, null);
+                }
+                Assert.AreEqual(10, onWall, "every shot stopped at the wall");
+                Assert.AreEqual(0, onCrate, "none went through it");
+            }
+            finally
+            {
+                Object.DestroyImmediate(wall);
+                Object.DestroyImmediate(crate);
+                Object.DestroyImmediate(fx.gameObject);
+                Object.DestroyImmediate(profile);
             }
         }
     }
