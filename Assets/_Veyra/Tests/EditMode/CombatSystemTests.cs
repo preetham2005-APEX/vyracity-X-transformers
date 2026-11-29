@@ -202,6 +202,22 @@ namespace VeyraCity.Tests
         }
 
         [Test]
+        public void WeaponsLive_OnlyInFreeRoamOrInARaceThatAllowsThem()
+        {
+            // CB14: races, the menus, the garage, the results and pause disarm the weapon
+            var plain = new VeyraCity.Racing.RaceDefinition();
+            var armed = new VeyraCity.Racing.RaceDefinition { WeaponsAllowed = true };
+            Assert.IsFalse(plain.WeaponsAllowed, "a race has no weapons unless it says so");
+            Assert.IsTrue(GameFlow.WeaponsLive(GameFlow.State.FreeRoam, false, null), "free roam");
+            Assert.IsFalse(GameFlow.WeaponsLive(GameFlow.State.FreeRoam, true, null), "paused (pause menu, map)");
+            Assert.IsFalse(GameFlow.WeaponsLive(GameFlow.State.Race, false, plain), "a plain race");
+            Assert.IsTrue(GameFlow.WeaponsLive(GameFlow.State.Race, false, armed), "a race that allows weapons");
+            Assert.IsFalse(GameFlow.WeaponsLive(GameFlow.State.Race, true, armed), "paused in that race");
+            foreach (var s in new[] { GameFlow.State.Boot, GameFlow.State.MainMenu, GameFlow.State.Garage, GameFlow.State.Results })
+                Assert.IsFalse(GameFlow.WeaponsLive(s, false, armed), s.ToString());
+        }
+
+        [Test]
         public void LeadShots_HitACarCrossingAt60mps_40mOut()
         {
             // CB13: shots are projectiles now; aimed at the intercept point they meet a car crossing the line of fire at 60 m/s, 40 m out

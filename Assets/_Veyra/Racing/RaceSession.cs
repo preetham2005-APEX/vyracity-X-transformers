@@ -27,6 +27,7 @@ namespace VeyraCity.Racing
         public float TimeOfDay = 22f;
         public bool Rain;
         public bool Traffic;
+        [Tooltip("CB14: weapons are live in this race (off by default: a race is a race)")] public bool WeaponsAllowed;
         [Tooltip("Drift events: target score for 1st/2nd/3rd")] public float[] DriftTargets = { 60000f, 35000f, 18000f };
 
         public int CashFor(int position)

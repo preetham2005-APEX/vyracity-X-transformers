@@ -1286,8 +1286,9 @@ namespace VeyraCity.Gameplay
             playerForm = player.gameObject.AddComponent<VehicleTransformation>();
             playerForm.Bind(player, db.CombatForm);
             playerCombat = player.gameObject.AddComponent<VehicleCombatSystem>();
-            playerCombat.Bind(player, playerForm, combatTrigger != null ? combatTrigger : (VeyraCity.Core.ICombatIntentSource)input, db.CombatForm, traffic, null,
-                              GetComponentInChildren<Pedestrians>());
+            playerCombat.Bind(player, playerForm, combatTrigger != null ? combatTrigger : (VeyraCity.Core.ICombatIntentSource)input, db.CombatForm, traffic, rivalCars,
+                              GetComponentInChildren<Pedestrians>());   // CB14: the rivals are aim targets whenever a race allows weapons
+            SyncWeapons();
             playerForm.FormChanged += OnPlayerFormChanged;   // CB 4.3: the camera feels the transformation and every shot
             playerCombat.Fired += OnPlayerFired;
             if (player.TryGetComponent<CarLampFX>(out var playerLamps)) playerLamps.AddRealLights();   // headlight pool on the road, tail/brake spill behind
@@ -1596,6 +1597,7 @@ namespace VeyraCity.Gameplay
         void Update()
         {
             if (noTraffic && traffic != null && traffic.Active) traffic.Active = false;   // -veyraNoTraffic (route validation)
+            SyncWeapons();   // CB14
             UpdateWorldMapInput();
             float dt = Time.unscaledDeltaTime;
             // P4: R held for ResetHoldSeconds resets the car; while it is stuck the HUD says so
@@ -1944,7 +1946,9 @@ namespace VeyraCity.Gameplay
                 car.gameObject.AddComponent<VehicleFX>().Bind(car, nit, i < 2);
                 car.gameObject.AddComponent<VehicleHealth>().Bind(db.Durability, VehicleHealth.Kind.Car, drv);   // CB11 (after nitro's filter); the race's respawn restores it
                 opponents.Add(car.gameObject);
+                rivalCars.Add(car);   // CB14
             }
+            SyncWeapons();   // CB14: off unless this race allows weapons
             hud.SetRace(race);
             if (autopilot || demo) SetPlayerAutopilot(true);
             else playerDriver.Bind(player, input, save.Settings.AssistLevel == 0 ? db.Casual : db.Advanced);
@@ -2039,6 +2043,22 @@ namespace VeyraCity.Gameplay
         {
             foreach (var o in opponents) if (o != null) Destroy(o);
             opponents.Clear();
+            rivalCars.Clear();
+        }
+
+        /// <summary>CB14: the race's rival cars, bound to the player's weapon as aim targets (it only fires where <see cref="WeaponsLive"/>).</summary>
+        readonly List<VehicleController> rivalCars = new List<VehicleController>();
+
+        /// <summary>
+        /// CB14: the player's weapon is live only in free roam, or in a race whose definition allows weapons, and never while the game is
+        /// paused (the pause menu, the map). The main menu, the garage and the results screen are other states: no weapon there.
+        /// </summary>
+        public static bool WeaponsLive(State state, bool paused, RaceDefinition race) =>
+            !paused && (state == State.FreeRoam || (state == State.Race && race != null && race.WeaponsAllowed));
+
+        void SyncWeapons()
+        {
+            if (playerCombat != null) playerCombat.WeaponsFree = WeaponsLive(Current, paused, currentRace);
         }
 
         // ------------------------------------------------------------------ garage
