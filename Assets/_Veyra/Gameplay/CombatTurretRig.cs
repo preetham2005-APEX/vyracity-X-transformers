@@ -14,8 +14,9 @@ namespace VeyraCity.Gameplay
     public sealed class CombatTurretRig : MonoBehaviour
     {
         Transform yaw, pitch, muzzle;
-        Vector3 mountLocal;
+        Vector3 mountLocal, basePos;
         float rise, foldedPitch, aimYaw, aimPitch;
+        VehicleBodyLean lean;
 
         public Transform Yaw => yaw;
         public Transform Pitch => pitch;
@@ -111,9 +112,27 @@ namespace VeyraCity.Gameplay
             if (!show) return;
             float up = Smooth(t / 0.6f);
             float unfold = Smooth((t - 0.4f) / 0.6f);
-            transform.localPosition = mountLocal + Vector3.up * (-rise * (1f - up));
+            basePos = mountLocal + Vector3.up * (-rise * (1f - up));
+            ApplyLean();
             yaw.localRotation = Quaternion.Euler(0f, aimYaw * unfold, 0f);
             pitch.localRotation = Quaternion.Euler(Mathf.Lerp(foldedPitch, aimPitch, unfold), 0f, 0f);
+        }
+
+        // after the body's lean (VehicleBodyLean runs at execution order -10)
+        void LateUpdate() => ApplyLean();
+
+        /// <summary>
+        /// CB15: the turret is seated on the roof, so it leans with the body: the body lean's rotation about its pivot (both in the car's
+        /// local space), applied to the turret's own pose. Without it the body rolled 4 degrees in a corner and the turret stayed upright,
+        /// floating off one side of the roof and sinking into the other.
+        /// </summary>
+        void ApplyLean()
+        {
+            if (lean == null && transform.parent != null) lean = transform.parent.GetComponent<VehicleBodyLean>();
+            Quaternion q = lean != null ? lean.Lean : Quaternion.identity;
+            Vector3 pivot = lean != null ? lean.Pivot : basePos;
+            transform.localRotation = q;
+            transform.localPosition = pivot + q * (basePos - pivot);
         }
 
         static float Smooth(float u)

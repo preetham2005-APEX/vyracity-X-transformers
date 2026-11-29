@@ -180,6 +180,28 @@ namespace VeyraCity.Tests
         }
 
         [Test]
+        public void Turret_SeatsOnTheRoof_LeaningWithTheBody()
+        {
+            // CB15: the body rolls in a corner; the turret leans with it instead of floating off one side of the roof
+            using (var r = new CombatTestRig())
+            {
+                new GameObject("Body_LOD0").transform.SetParent(r.H.Vehicle.transform, false);
+                var lean = r.H.Vehicle.gameObject.AddComponent<VehicleBodyLean>();
+                lean.Bind(r.H.Vehicle);
+                r.Deploy();
+                r.H.Script.Policy = v => new VeyraCity.VehiclePhysics.DriverIntent { Throttle = 0.6f, Steer = 0.7f };
+                r.Run(2.5f);   // a steady turn
+                lean.Tick(0.5f);
+                var turret = r.Form.Turret;
+                turret.Pose(1f);
+                float leanDeg = Quaternion.Angle(Quaternion.identity, lean.Lean);
+                Debug.Log($"[CB15] body lean {leanDeg:0.00} deg, turret off it by {Quaternion.Angle(turret.transform.localRotation, lean.Lean):0.000} deg");
+                Assert.Greater(leanDeg, 0.5f, "the body leans in the turn");
+                Assert.Less(Quaternion.Angle(turret.transform.localRotation, lean.Lean), 0.01f, "the turret leans with it");
+            }
+        }
+
+        [Test]
         public void LeadShots_HitACarCrossingAt60mps_40mOut()
         {
             // CB13: shots are projectiles now; aimed at the intercept point they meet a car crossing the line of fire at 60 m/s, 40 m out
