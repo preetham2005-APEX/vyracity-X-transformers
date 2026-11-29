@@ -122,7 +122,7 @@ namespace VeyraCity.Gameplay
                 }
             }
             else if (fx != null) fx.Scorch(hit.Point, hit.Normal);
-            if (fx != null) fx.Impact(hit.Point, hit.Normal);
+            if (fx != null) fx.Impact(hit.Point, hit.Normal, kind);   // CB17: the effect by what was hit
             if (people) walkers.Alarm(hit.Point, PanicRadius);
             return kind;
         }

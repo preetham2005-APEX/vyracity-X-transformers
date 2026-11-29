@@ -54,6 +54,8 @@ namespace VeyraCity.Gameplay
         /// <summary>CB 4.2: landed hits of one kind since this weapon was bound.</summary>
         public int Hits(ImpactKind kind) => hitsByKind[(int)kind];
         public int ShotsFired { get; private set; }
+        /// <summary>CB16: the barrel the last shot left (0 left, 1 right).</summary>
+        public int LastBarrel => barrel;
         public CombatFxPool Fx => fx;
         public VehicleTransformation Form => form;
         public CombatFormProfile Profile => profile;
@@ -121,6 +123,7 @@ namespace VeyraCity.Gameplay
                 bool armed = WeaponsFree && form != null && form.IsAssault && form.Turret != null;
                 Aim(dt, armed, intent.Fire);
                 if (armed && intent.Fire && weapon.TryFire(profile)) Fire();
+                if (form != null && form.Turret != null) form.Turret.Animate(dt);   // CB16: after the shot, so its recoil shows this frame
                 fx.Tick(dt);
             }
             FrameCost.Stop("Combat", t0);
@@ -218,15 +221,17 @@ namespace VeyraCity.Gameplay
 
         void Fire()
         {
-            var muzzle = form.Turret.Muzzle;
-            Vector3 dir = muzzle.forward;
+            var turret = form.Turret;
+            Vector3 dir = turret.Muzzle.forward;
             barrel ^= 1;
-            Vector3 origin = muzzle.position + muzzle.right * ((barrel == 0 ? -0.10f : 0.10f) * muzzle.lossyScale.x);
-            // CB13: a projectile at the muzzle speed plus the car's own velocity; what it hits is found in flight (CombatFxPool.Step)
+            Vector3 origin = turret.MuzzlePoint(barrel);
+            // CB13: a projectile at the muzzle speed plus the car's own velocity; what it hits is found in flight (CombatFxPool.Step).
+            // CB16: the projectile, the flash, the light, the sound and the recoil all leave the same barrel in this call
             fx.Launch(origin, dir * Mathf.Max(10f, profile.BoltSpeed) + vehicle.Body.linearVelocity,
                       new LaserImpact { Direction = dir, Damage = profile.DamageStrength, Shooter = vehicle });
             bool people = walkers != null && walkers.enabled && walkers.gameObject.activeInHierarchy;
             fx.Muzzle(origin, dir);
+            turret.Kick(barrel);
             if (people && sinceMuzzleAlarm >= 0.4f)
             {
                 walkers.Alarm(origin, MuzzlePanicRadius);   // people near a firing car run from it

@@ -11,7 +11,7 @@ namespace VeyraCity.Gameplay
     public sealed class CombatFormProfile : ScriptableObject
     {
         public string FormName = "Assault";
-        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 3;
+        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 4;
 
         [Header("Transformation")]
         [Tooltip("Seconds from the normal to the assault form, and back")] public float DeploySeconds = 0.9f, RetractSeconds = 0.7f;
@@ -65,7 +65,8 @@ namespace VeyraCity.Gameplay
         public float BoltSpeed = 220f;
         [Tooltip("CB13: radius of the sphere a projectile sweeps each physics step, m (no tunnelling through thin walls)")]
         public float BoltRadius = 0.1f;
-        [Tooltip("Bolt streak length and thickness, m")] public float BoltLength = 2.6f, BoltWidth = 0.08f;
+        [Tooltip("CB17: tracer glow width, m (its hot core is 30 % of it; never under ~4 px however far)")] public float TracerWidth = 0.5f;
+        [Tooltip("CB17: the bright tracer is speed x this long, s; its fading trail speed x TrailSeconds")] public float TracerSeconds = 0.025f, TrailSeconds = 0.08f;
         [ColorUsage(false, true)] public Color BoltColour = new Color(5.0f, 1.9f, 0.45f, 1f);
         [ColorUsage(false, true)] public Color FlashColour = new Color(6.0f, 2.6f, 0.8f, 1f);
         [Tooltip("Scorch marks kept on walls and roads (the oldest is reused first)")] public int ScorchMarks = 48;

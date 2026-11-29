@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: CombatForm_Assault
   m_EditorClassIdentifier: VeyraCity.Gameplay::VeyraCity.Gameplay.CombatFormProfile
   FormName: Assault
-  TuningVersion: 3
+  TuningVersion: 4
   DeploySeconds: 0.9
   RetractSeconds: 0.7
   RideHeightOffset: -0.04
@@ -47,8 +47,9 @@ MonoBehaviour:
   RegenDelaySeconds: 0.6
   BoltSpeed: 220
   BoltRadius: 0.1
-  BoltLength: 2.6
-  BoltWidth: 0.08
+  TracerWidth: 0.5
+  TracerSeconds: 0.025
+  TrailSeconds: 0.08
   BoltColour: {r: 5, g: 1.9, b: 0.45, a: 1}
   FlashColour: {r: 6, g: 2.6, b: 0.8, a: 1}
   ScorchMarks: 48

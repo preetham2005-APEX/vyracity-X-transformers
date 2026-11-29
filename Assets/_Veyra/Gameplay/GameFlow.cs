@@ -1132,13 +1132,35 @@ namespace VeyraCity.Gameplay
             yield return new WaitForSecondsRealtime(0.12f);   // the deploy flash lives 0.3 s
             Snap("deploy_flash");
             float t0 = Time.realtimeSinceStartup, nextLog = 5f, nextBurstSnap = 1f;
+            // CB16/CB17: two frame-by-frame clips at a fixed 60 fps game time (Time.captureDeltaTime, as the Recorder does, so the
+            // PNG encodes do not stretch game time): 24 frames from a shot leaving (flash frames, the tracer in flight), and 8 frames
+            // from the first landed hit on a vehicle (the impact)
+            int clipLeft = 0, clipFrame = 0, lastShots = 0, vehicleHits0 = -1;
+            string clipLabel = null;
+            bool shotClipDone = false, hitClipDone = false;
             while (Time.realtimeSinceStartup - t0 < combatTestSeconds)
             {
                 float t = Time.realtimeSinceStartup - t0;
-                combatTrigger.Fire = t % 3.5f < 2f;
+                combatTrigger.Fire = clipLeft > 0 || t % 3.5f < 2f;   // a clip never stops a burst halfway
                 float ms = Time.unscaledDeltaTime * 1000f;
                 int down = peds != null ? peds.KnockedDown : 0;
                 int wrecks = playerCombat != null ? playerCombat.Hits(ImpactKind.Wreck) : 0;
+                int shotsNow = playerCombat != null ? playerCombat.ShotsFired : 0;
+                int vehicleHits = playerCombat != null ? playerCombat.Hits(ImpactKind.Traffic) + playerCombat.Hits(ImpactKind.Wreck) + playerCombat.Hits(ImpactKind.Body) : 0;
+                if (vehicleHits0 < 0) vehicleHits0 = vehicleHits;
+                if (clipLeft == 0 && !shotClipDone && t > 3.6f && shotsNow > lastShots) { shotClipDone = true; clipLabel = "shot"; clipLeft = 24; clipFrame = 0; }
+                else if (clipLeft == 0 && shotClipDone && !hitClipDone && vehicleHits > vehicleHits0) { hitClipDone = true; clipLabel = "hit"; clipLeft = 8; clipFrame = 0; }
+                lastShots = shotsNow;
+                if (!hitClipDone) vehicleHits0 = vehicleHits;   // the hit clip starts on the frame of the first new vehicle hit
+                if (clipLeft > 0)
+                {
+                    Time.captureDeltaTime = 1f / 60f;
+                    ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(combatTestDir, $"clip_{clipLabel}_f{clipFrame++:00}.png"));
+                    if (--clipLeft == 0) Time.captureDeltaTime = 0f;
+                    skipFrames = 2;
+                    yield return null;
+                    continue;
+                }
                 if (skipFrames > 0) skipFrames--;
                 else
                 {
@@ -1163,6 +1185,7 @@ namespace VeyraCity.Gameplay
                 yield return null;
             }
             combatTrigger.Fire = false;
+            Time.captureDeltaTime = 0f;   // in case the time ran out mid-clip
             yield return new WaitForSecondsRealtime(0.5f);
             Snap("aftermath");
             string Frames(float[] a, int n)

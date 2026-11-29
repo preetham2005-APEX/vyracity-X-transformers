@@ -9,10 +9,11 @@ using Random = UnityEngine.Random;
 namespace VeyraCity.Gameplay
 {
     /// <summary>
-    /// Pooled visuals and sound of the laser weapon, all created once: bolts (thin glowing streaks flying from the muzzle
-    /// to the hit and following a moving target), glow particles (muzzle and impact flashes), spark particles, scorch
-    /// marks on walls and roads (the oldest is reused first; CB 3.3: a mark on a car rides with it), smoke from wrecked
-    /// cars (CB 3.3), one muzzle light, a shot source and a few impact sources.
+    /// Pooled visuals and sound of the laser weapon, all created once: projectiles drawn as camera-facing tracers (CB17: a
+    /// ribbon with a hot core, a glow and a fading trail, plus a round head that reads end-on), glow particles (muzzle and
+    /// impact flashes, fireballs, flames), spark and dust particles, scorch marks on walls and roads (the oldest is reused
+    /// first; CB 3.3: a mark on a car rides with it), smoke from wrecked cars (CB 3.3), pooled wreck debris (CB17), one
+    /// muzzle light, a shot source and a few impact sources.
     /// Materials come from the library: the bolts and scorch marks use the shared FX templates with a property block,
     /// the particles use runtime copies of the particle template (RuntimeMaterials). The sounds are synthesized
     /// (no third-party audio). <see cref="Step"/> moves the projectiles and reports what they hit (CB13); <see cref="Tick"/> runs the timed effects. Nothing allocates after
@@ -21,17 +22,24 @@ namespace VeyraCity.Gameplay
     public sealed class CombatFxPool : MonoBehaviour
     {
         const int BoltCount = 24, ImpactSources = 4, SparksPerImpact = 14, SmokeSlots = 6, WreckSparks = 40;
-        const float SmokePerSecond = 14f;
+        const int MetalSparks = 22, WorldSparks = 8, DustPuffs = 5, FireballGlows = 6, ShockwaveDust = 28, DebrisCount = 16, DebrisPerWreck = 8;
+        const float SmokePerSecond = 14f, FirePerSecond = 22f, FireSeconds = 10f, DebrisSeconds = 5f;
+        /// <summary>CB16: the muzzle flash, about a metre across and visible for at least 3 frames at 60 fps.</summary>
+        public const float MuzzleFlashSize = 0.9f, MuzzleFlashSeconds = 0.075f;
         // CB 5.3: the muzzle light sits MuzzleLightAhead m in front of the barrel, at half the old strength and range: at
         // 0.3 m ahead it flooded our own roof and rear glass white on every shot (CB 4 playtest)
-        const float FlashSeconds = 0.06f, FlashIntensity = 3f, DeployFlashSeconds = 0.3f, MuzzleLightAhead = 1.5f, FlashRange = 4f;
+        const float FlashIntensity = 3f, DeployFlashSeconds = 0.3f, MuzzleLightAhead = 1.5f, FlashRange = 4f;
         const int DeployRingSparks = 28;
+        // CB17: the tracer's hot core is this share of its width; it never draws thinner than ~4 px at 1600x900 (width per metre
+        // from the camera); the round head that reads end-on is this much wider than the ribbon
+        const float CoreFraction = 0.3f, MinWidthPerMetre = 0.008f, HeadScale = 1.3f;
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor"), BaseMap = Shader.PropertyToID("_BaseMap");
 
-        /// <summary>CB13: a simulated projectile (it used to fly to a hit decided at fire time).</summary>
+        /// <summary>CB13: a simulated projectile (it used to fly to a hit decided at fire time). CB17: drawn as a camera-facing
+        /// tracer ribbon <see cref="T"/> and a round head <see cref="H"/>.</summary>
         struct Bolt
         {
-            public Transform T;
+            public Transform T, H;
             public bool Active;
             public Vector3 Pos, Vel;
             public float Travelled;
@@ -49,19 +57,22 @@ namespace VeyraCity.Gameplay
         Vector3[] scorchLocalPos;
         Quaternion[] scorchLocalRot;
         int scorchNext, impactNext;
-        ParticleSystem glow, sparks, smoke;
+        ParticleSystem glow, sparks, smoke, dust, fire;
         readonly Transform[] smokers = new Transform[SmokeSlots];
-        readonly float[] smokeDebt = new float[SmokeSlots];
+        readonly float[] smokeDebt = new float[SmokeSlots], fireLeft = new float[SmokeSlots], fireDebt = new float[SmokeSlots];
         int smokeNext;
-        Material smokeMat;
-        Texture2D softDot;
+        Material smokeMat, dustMat;
+        Texture2D softDot, tracerTex;
         Light flashLight;
-        float flashAge = 99f, flashLength = FlashSeconds, flashPeak = FlashIntensity;
+        float flashAge = 99f, flashLength = MuzzleFlashSeconds, flashPeak = FlashIntensity;
         AudioSource shotSource;
         AudioSource[] impactSources;
-        AudioClip zap, crack, servoUp, servoDown, powerUp;
-        Mesh boltMesh, discMesh;
+        AudioClip zap, crack, clang, servoUp, servoDown, powerUp;
+        Mesh boltMesh, headMesh, discMesh, debrisMesh;
         Material glowMat, sparkMat;
+        Rigidbody[] debris;
+        float[] debrisAge;
+        int debrisNext;
 
         /// <summary>Bolts in flight.</summary>
         public int ActiveBolts { get; private set; }
@@ -73,6 +84,17 @@ namespace VeyraCity.Gameplay
         public int Smoking { get; private set; }
         /// <summary>Deploy flourishes played (CB 4.3).</summary>
         public int TransformFlashes { get; private set; }
+        /// <summary>CB16: muzzle flashes played, and where the last one was.</summary>
+        public int MuzzleFlashes { get; private set; }
+        public Vector3 LastMuzzle { get; private set; }
+        /// <summary>CB16: where the last projectile was launched.</summary>
+        public Vector3 LastLaunch { get; private set; }
+        /// <summary>CB17: impacts by what was hit (<see cref="ImpactKind"/>), destructions played, debris pieces flying, cars burning.</summary>
+        public int MetalImpacts { get; private set; }
+        public int WorldImpacts { get; private set; }
+        public int Destructions { get; private set; }
+        public int DebrisActive { get; private set; }
+        public int Burning { get; private set; }
 
         /// <summary>CB11: the newest pool, for effects not caused by a shot (a car destroyed by a crash smokes and burns too).</summary>
         public static CombatFxPool Active { get; private set; }
@@ -98,16 +120,27 @@ namespace VeyraCity.Gameplay
                 lib.TryGet(VeyraMat.FxUnlitAlpha, out alpha);
             }
 
-            var mb = new ProcMeshBuilder(1);
-            mb.Box(Matrix4x4.identity, 0, new Vector3(0f, 0f, -0.5f), Vector3.one);   // head at the origin, tail behind
-            boltMesh = mb.ToMesh("LaserBolt");
-            var boltBlock = new MaterialPropertyBlock();
-            boltBlock.SetColor(BaseColor, p.BoltColour);
+            // CB 5.1: the library's particle templates have no texture and URP draws such particles as hard squares (the
+            // CB 4 playtest's deploy flash filled the screen with one); every particle here takes one soft round dot
+            softDot = SoftDot(32);
+            // CB17: the tracer is a camera-facing ribbon with a soft generated texture (hot core, glow, fading trail) and a round
+            // head, replacing the 8 cm box
+            boltMesh = TracerQuad();
+            headMesh = HeadQuad();
+            tracerTex = TracerTexture(32, 64, Mathf.Clamp01(p.TracerSeconds / Mathf.Max(1e-3f, p.TrailSeconds)));
+            var tracerBlock = new MaterialPropertyBlock();
+            tracerBlock.SetColor(BaseColor, p.BoltColour);
+            tracerBlock.SetTexture(BaseMap, tracerTex);
+            var headBlock = new MaterialPropertyBlock();
+            headBlock.SetColor(BaseColor, p.BoltColour);
+            headBlock.SetTexture(BaseMap, softDot);
             bolts = new Bolt[BoltCount];
             for (int i = 0; i < BoltCount; i++)
             {
-                bolts[i].T = MeshObject("Bolt", boltMesh, additive, boltBlock);
+                bolts[i].T = MeshObject("Tracer", boltMesh, additive, tracerBlock);
                 bolts[i].T.gameObject.SetActive(false);
+                bolts[i].H = MeshObject("TracerHead", headMesh, additive, headBlock);
+                bolts[i].H.gameObject.SetActive(false);
             }
 
             discMesh = Disc(16);
@@ -123,9 +156,6 @@ namespace VeyraCity.Gameplay
                 scorch[i].gameObject.SetActive(false);
             }
 
-            // CB 5.1: the library's particle templates have no texture and URP draws such particles as hard squares (the
-            // CB 4 playtest's deploy flash filled the screen with one); every particle here takes one soft round dot
-            softDot = SoftDot(32);
             glowMat = RuntimeMaterials.NewParticle("CombatGlow", true);
             if (glowMat != null) { glowMat.SetColor(BaseColor, p.FlashColour); glowMat.SetTexture(BaseMap, softDot); }
             sparkMat = RuntimeMaterials.NewParticle("CombatSparks", true);
@@ -134,7 +164,32 @@ namespace VeyraCity.Gameplay
             sparks = Particles("Sparks", sparkMat, 1.2f, true, 400);
             smokeMat = RuntimeMaterials.NewParticleSoft("CombatSmoke");
             if (smokeMat != null) { smokeMat.SetColor(BaseColor, new Color(0.16f, 0.15f, 0.14f, 0.6f)); smokeMat.SetTexture(BaseMap, softDot); }
-            smoke = Particles("Smoke", smokeMat, -0.03f, false, 360);
+            smoke = Particles("Smoke", smokeMat, -0.03f, false, 400);
+            dustMat = RuntimeMaterials.NewParticleSoft("CombatDust");   // CB17: world hits and the destruction shockwave
+            if (dustMat != null) { dustMat.SetColor(BaseColor, new Color(0.52f, 0.48f, 0.42f, 0.55f)); dustMat.SetTexture(BaseMap, softDot); }
+            dust = Particles("Dust", dustMat, 0.05f, false, 160);
+            fire = Particles("Fire", glowMat, -0.15f, false, 300);   // CB17: a destroyed car burns (flames rise)
+
+            // CB17: pooled wreck debris on the Debris layer (wheels never stand on it, P1), lent out round-robin
+            Material debrisMat = null;
+            if (lib != null) lib.TryGet(VeyraMat.PlasticDark, out debrisMat);
+            var dm = new ProcMeshBuilder(1);
+            dm.Box(Matrix4x4.identity, 0, Vector3.zero, Vector3.one);
+            debrisMesh = dm.ToMesh("WreckDebris");
+            debris = new Rigidbody[DebrisCount];
+            debrisAge = new float[DebrisCount];
+            for (int i = 0; i < DebrisCount; i++)
+            {
+                var d = MeshObject("Debris", debrisMesh, debrisMat, null);
+                d.gameObject.layer = VeyraLayers.Debris;
+                d.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
+                d.gameObject.AddComponent<BoxCollider>();
+                var rb = d.gameObject.AddComponent<Rigidbody>();
+                rb.mass = 4f;
+                debris[i] = rb;
+                debrisAge[i] = 99f;
+                d.gameObject.SetActive(false);
+            }
 
             var lgo = new GameObject("MuzzleLight");
             lgo.transform.SetParent(transform, false);
@@ -148,6 +203,7 @@ namespace VeyraCity.Gameplay
 
             zap = Synth.Zap();
             crack = Synth.Crack();
+            clang = Synth.Clang();
             servoUp = Synth.Servo(true);
             servoDown = Synth.Servo(false);
             powerUp = Synth.PowerUp();
@@ -167,6 +223,54 @@ namespace VeyraCity.Gameplay
                     float a = Mathf.Clamp01(1f - d);
                     tex.SetPixel(x, y, new Color(1f, 1f, 1f, a * a));
                 }
+            tex.Apply();
+            return tex;
+        }
+
+        /// <summary>CB17: the tracer ribbon: a double-sided quad 1 wide (x) and 1 long, head at z 0 and tail at z -1, facing +Y;
+        /// v runs from 1 at the head to 0 at the tail.</summary>
+        static Mesh TracerQuad()
+        {
+            var m = new Mesh { name = "Tracer" };
+            m.vertices = new[] { new Vector3(-0.5f, 0f, 0f), new Vector3(0.5f, 0f, 0f), new Vector3(0.5f, 0f, -1f), new Vector3(-0.5f, 0f, -1f) };
+            m.uv = new[] { new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f), new Vector2(0f, 0f) };
+            m.triangles = new[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 };
+            m.RecalculateBounds();
+            return m;
+        }
+
+        /// <summary>CB17: the tracer's round head: a double-sided unit quad in the XY plane, turned to the camera.</summary>
+        static Mesh HeadQuad()
+        {
+            var m = new Mesh { name = "TracerHead" };
+            m.vertices = new[] { new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f), new Vector3(0.5f, 0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f) };
+            m.uv = new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) };
+            m.triangles = new[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 };
+            m.RecalculateBounds();
+            return m;
+        }
+
+        /// <summary>
+        /// CB17: the tracer's soft texture (white; the colour comes from the bolt colour). Across: a hot core (<see cref="CoreFraction"/>
+        /// of the width) inside a soft glow. Along: the front <paramref name="bright"/> share (speed x TracerSeconds of the
+        /// speed x TrailSeconds ribbon) at full strength, fading to nothing at the tail.
+        /// </summary>
+        static Texture2D TracerTexture(int w, int h, float bright)
+        {
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "CombatTracer" };
+            float fadeEnd = Mathf.Max(1e-3f, 1f - bright);
+            for (int y = 0; y < h; y++)
+            {
+                float v = (y + 0.5f) / h;   // 1 at the head
+                float along = v >= fadeEnd ? 1f : (v / fadeEnd) * (v / fadeEnd);
+                for (int x = 0; x < w; x++)
+                {
+                    float c = Mathf.Abs((x + 0.5f) / w - 0.5f) * 2f;   // 0 at the centre line, 1 at the edge
+                    float core = Mathf.Clamp01((CoreFraction - c) / (CoreFraction * 0.4f));
+                    float halo = 0.3f * (1f - c) * (1f - c);
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(Mathf.Max(core, halo) * along)));
+                }
+            }
             tex.Apply();
             return tex;
         }
@@ -276,9 +380,14 @@ namespace VeyraCity.Gameplay
             b.Travelled = 0f;
             b.Shot = shot;
             b.Ignore = shot.Shooter != null ? shot.Shooter.Body : null;
+            LastLaunch = origin;
+            // CB16: visible at the barrel on the shot's own frame (Present turns it to the camera from the next frame on)
             b.T.SetPositionAndRotation(origin, velocity.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(velocity) : Quaternion.identity);
-            b.T.localScale = new Vector3(profile.BoltWidth, profile.BoltWidth, 0.05f);
+            b.T.localScale = new Vector3(profile.TracerWidth, 1f, 0.05f);
+            b.H.position = origin;
+            b.H.localScale = Vector3.one * (profile.TracerWidth * HeadScale);
             b.T.gameObject.SetActive(true);
+            b.H.gameObject.SetActive(true);
             ActiveBolts++;
         }
 
@@ -287,7 +396,62 @@ namespace VeyraCity.Gameplay
             if (!b.Active) return;
             b.Active = false;
             b.T.gameObject.SetActive(false);
+            b.H.gameObject.SetActive(false);
             ActiveBolts--;
+        }
+
+        void LateUpdate()
+        {
+            if (ActiveBolts == 0) return;
+            var cam = Camera.main;
+            if (cam != null) Present(cam.transform.position, cam.transform.rotation);
+        }
+
+        /// <summary>
+        /// CB17: lays every tracer out for a camera at <paramref name="camPos"/>: a ribbon along the flight, turned about it to face the
+        /// camera, as long as the trail (speed x TrailSeconds, shorter just out of the barrel) and never thinner than ~4 px; and a round
+        /// head facing the camera, so a shot flying straight away still reads. Allocation-free; FrameCost "CombatFx".
+        /// </summary>
+        public void Present(Vector3 camPos, Quaternion camRot)
+        {
+            long t0 = FrameCost.Start();
+            for (int i = 0; i < bolts.Length; i++)
+            {
+                ref Bolt b = ref bolts[i];
+                if (!b.Active) continue;
+                float speed = b.Vel.magnitude;
+                if (speed < 1e-3f) continue;
+                Vector3 dir = b.Vel / speed;
+                Vector3 toCam = camPos - b.Pos;
+                float width = Mathf.Max(profile.TracerWidth, toCam.magnitude * MinWidthPerMetre);
+                Vector3 up = toCam - dir * Vector3.Dot(toCam, dir);   // the ribbon's face toward the camera
+                if (up.sqrMagnitude < 1e-6f) up = Mathf.Abs(dir.y) < 0.9f ? Vector3.up : Vector3.forward;
+                b.T.SetPositionAndRotation(b.Pos, Quaternion.LookRotation(dir, up));
+                b.T.localScale = new Vector3(width, 1f, Mathf.Clamp(b.Travelled, 0.05f, speed * profile.TrailSeconds));
+                b.H.SetPositionAndRotation(b.Pos, camRot);
+                float hs = width * HeadScale;
+                b.H.localScale = new Vector3(hs, hs, 1f);
+            }
+            FrameCost.Stop("CombatFx", t0);
+        }
+
+        /// <summary>CB17: a tracer's ribbon length, width, which way its face looks and which way it runs, and its head's position (tests).</summary>
+        public bool TracerShape(int activeIndex, out float length, out float width, out Vector3 face, out Vector3 along, out Vector3 head)
+        {
+            length = width = 0f;
+            face = along = head = default;
+            for (int i = 0, n = 0; i < bolts.Length; i++)
+            {
+                if (!bolts[i].Active || n++ != activeIndex) continue;
+                var t = bolts[i].T;
+                length = t.localScale.z;
+                width = t.localScale.x;
+                face = t.up;
+                along = t.forward;
+                head = bolts[i].H.position;
+                return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -334,24 +498,31 @@ namespace VeyraCity.Gameplay
                 }
                 b.Pos += move;
                 b.Travelled += dist;
-                if (b.Travelled >= profile.RangeMetres) { Expire(ref b); continue; }
-                b.T.SetPositionAndRotation(b.Pos, Quaternion.LookRotation(dir));
-                b.T.localScale = new Vector3(profile.BoltWidth, profile.BoltWidth, Mathf.Clamp(b.Travelled, 0.05f, profile.BoltLength));
+                if (b.Travelled >= profile.RangeMetres) Expire(ref b);   // CB17: drawn per frame in Present
             }
         }
 
-        /// <summary>Muzzle flash, light and shot sound.</summary>
+        /// <summary>Muzzle flash, light and shot sound. CB16: a soft flash about a metre across (<see cref="MuzzleFlashSize"/>) with a
+        /// smaller tongue along the shot and a hot core at the barrel, for <see cref="MuzzleFlashSeconds"/> (at least 3 frames at 60 fps).</summary>
         public void Muzzle(Vector3 position, Vector3 direction)
         {
+            MuzzleFlashes++;
+            LastMuzzle = position;
             var ep = new ParticleSystem.EmitParams
             {
-                position = position + direction * 0.15f, velocity = Vector3.zero, startSize = 0.55f, startLifetime = FlashSeconds,
+                position = position + direction * 0.2f, velocity = Vector3.zero, startSize = MuzzleFlashSize, startLifetime = MuzzleFlashSeconds,
                 startColor = new Color32(255, 255, 255, 255), applyShapeToPosition = false,
             };
             glow.Emit(ep, 1);
+            ep.position = position + direction * 0.6f;
+            ep.startSize = MuzzleFlashSize * 0.55f;
+            glow.Emit(ep, 1);
+            ep.position = position + direction * 0.05f;
+            ep.startSize = MuzzleFlashSize * 0.4f;
+            glow.Emit(ep, 1);
             flashLight.transform.position = position + direction * MuzzleLightAhead;
             flashAge = 0f;
-            flashLength = FlashSeconds;
+            flashLength = MuzzleFlashSeconds;
             flashPeak = FlashIntensity;
             flashLight.intensity = FlashIntensity;
             flashLight.enabled = true;
@@ -363,24 +534,46 @@ namespace VeyraCity.Gameplay
             }
         }
 
-        /// <summary>Impact flash, sparks and crack at a hit.</summary>
-        public void Impact(Vector3 point, Vector3 normal)
+        /// <summary>
+        /// Impact flash, sparks and sound at a hit. CB17, by what was hit: a vehicle or other loose body throws a burst of bright metal
+        /// sparks and clangs; the world (its scorch mark is placed by the caller) throws a few sparks and a dust puff and cracks; a
+        /// walker only flashes.
+        /// </summary>
+        public void Impact(Vector3 point, Vector3 normal, ImpactKind kind = ImpactKind.Static)
         {
             ImpactCount++;
+            bool metal = kind == ImpactKind.Body || kind == ImpactKind.Traffic || kind == ImpactKind.Wreck;
+            bool world = kind == ImpactKind.Static;
+            if (metal) MetalImpacts++;
+            if (world) WorldImpacts++;
             var ep = new ParticleSystem.EmitParams
             {
-                position = point + normal * 0.06f, velocity = Vector3.zero, startSize = 1.1f, startLifetime = 0.16f,
+                position = point + normal * 0.06f, velocity = Vector3.zero, startSize = metal ? 1.2f : world ? 0.9f : 0.6f, startLifetime = 0.16f,
                 startColor = new Color32(255, 255, 255, 255), applyShapeToPosition = false,
             };
             glow.Emit(ep, 1);
-            var sp = new ParticleSystem.EmitParams { applyShapeToPosition = false, startColor = new Color32(255, 220, 160, 255) };
-            for (int i = 0; i < SparksPerImpact; i++)
+            int count = metal ? MetalSparks : world ? WorldSparks : 0;
+            var sp = new ParticleSystem.EmitParams { applyShapeToPosition = false, startColor = metal ? new Color32(255, 235, 190, 255) : new Color32(255, 200, 140, 255) };
+            for (int i = 0; i < count; i++)
             {
                 sp.position = point + normal * 0.03f;
-                sp.velocity = normal * Random.Range(1.5f, 6f) + Random.insideUnitSphere * 4f + Vector3.up * Random.Range(0.5f, 3f);
+                float fast = metal ? 1.5f : 1f;
+                sp.velocity = (normal * Random.Range(1.5f, 6f) + Random.insideUnitSphere * 4f) * fast + Vector3.up * Random.Range(0.5f, 3f);
                 sp.startLifetime = Random.Range(0.25f, 0.6f);
                 sp.startSize = Random.Range(0.025f, 0.05f);
                 sparks.Emit(sp, 1);
+            }
+            if (world)
+            {
+                var puff = new ParticleSystem.EmitParams { applyShapeToPosition = false, startColor = new Color32(255, 255, 255, 255) };
+                for (int i = 0; i < DustPuffs; i++)
+                {
+                    puff.position = point + normal * 0.1f;
+                    puff.velocity = normal * Random.Range(0.6f, 1.6f) + Random.insideUnitSphere * 0.4f + Vector3.up * 0.3f;
+                    puff.startSize = Random.Range(0.5f, 0.9f);
+                    puff.startLifetime = Random.Range(0.8f, 1.3f);
+                    dust.Emit(puff, 1);
+                }
             }
             if (Application.isPlaying)
             {
@@ -388,7 +581,7 @@ namespace VeyraCity.Gameplay
                 impactNext = (impactNext + 1) % impactSources.Length;
                 s.transform.position = point;
                 s.pitch = Random.Range(0.85f, 1.15f);
-                s.PlayOneShot(crack, profile.Volume * VehicleAudio.MasterVolume);
+                s.PlayOneShot(metal ? clang : crack, profile.Volume * VehicleAudio.MasterVolume);
             }
         }
 
@@ -417,16 +610,28 @@ namespace VeyraCity.Gameplay
 
         /// <summary>
         /// CB 3.3: a wrecked car: a big flash and a burst of sparks at the hit, then smoke from the engine bay until the
-        /// car is pooled or destroyed. Up to <see cref="SmokeSlots"/> cars smoke at once; the oldest gives way.
+        /// car is pooled or destroyed. Up to <see cref="SmokeSlots"/> cars smoke at once; the oldest gives way. CB17: also a fireball,
+        /// a shockwave ring of dust along the ground, pooled debris (Debris layer), and flames from the engine bay for
+        /// <see cref="FireSeconds"/>.
         /// </summary>
         public void Wreck(Transform car, Vector3 point)
         {
+            Destructions++;
             var ep = new ParticleSystem.EmitParams
             {
                 position = point, velocity = Vector3.zero, startSize = 3.2f, startLifetime = 0.3f,
                 startColor = new Color32(255, 255, 255, 255), applyShapeToPosition = false,
             };
             glow.Emit(ep, 1);
+            ep.startColor = new Color32(255, 150, 70, 255);   // the fireball: big flame-coloured glows swelling as they rise
+            for (int i = 0; i < FireballGlows; i++)
+            {
+                ep.position = point + Random.insideUnitSphere * 0.6f + Vector3.up * 0.3f;
+                ep.velocity = Vector3.up * Random.Range(1.5f, 3f) + Random.insideUnitSphere;
+                ep.startSize = Random.Range(2.2f, 3.4f);
+                ep.startLifetime = Random.Range(0.6f, 0.9f);
+                glow.Emit(ep, 1);
+            }
             var sp = new ParticleSystem.EmitParams { applyShapeToPosition = false, startColor = new Color32(255, 200, 120, 255) };
             for (int i = 0; i < WreckSparks; i++)
             {
@@ -436,12 +641,49 @@ namespace VeyraCity.Gameplay
                 sp.startSize = Random.Range(0.03f, 0.06f);
                 sparks.Emit(sp, 1);
             }
+            float groundY = car != null ? car.position.y + 0.2f : point.y;   // the car's origin is at its wheels' contact height
+            var ring = new ParticleSystem.EmitParams { applyShapeToPosition = false, startColor = new Color32(255, 255, 255, 255) };
+            for (int i = 0; i < ShockwaveDust; i++)
+            {
+                float a = i * (2f * Mathf.PI / ShockwaveDust);
+                var outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                ring.position = new Vector3(point.x, groundY, point.z) + outward * 0.8f;
+                ring.velocity = outward * Random.Range(9f, 11f);
+                ring.startSize = Random.Range(0.8f, 1.2f);
+                ring.startLifetime = Random.Range(0.4f, 0.55f);
+                dust.Emit(ring, 1);
+            }
+            for (int i = 0; i < DebrisPerWreck; i++) ThrowDebris(point);
             if (car == null) return;
-            for (int i = 0; i < SmokeSlots; i++) if (smokers[i] == car) return;   // already smoking
+            for (int i = 0; i < SmokeSlots; i++)
+                if (smokers[i] == car) { if (fireLeft[i] <= 0f) Burning++; fireLeft[i] = FireSeconds; return; }   // already smoking: burns again
             if (ReferenceEquals(smokers[smokeNext], null)) Smoking++;
+            if (fireLeft[smokeNext] > 0f) Burning--;
             smokers[smokeNext] = car;
             smokeDebt[smokeNext] = 0f;
+            fireLeft[smokeNext] = FireSeconds;
+            fireDebt[smokeNext] = 0f;
+            Burning++;
             smokeNext = (smokeNext + 1) % SmokeSlots;
+        }
+
+        /// <summary>CB17: lends out the next debris piece (round-robin), thrown up and out from above the wreck's hit point.</summary>
+        void ThrowDebris(Vector3 point)
+        {
+            int k = debrisNext;
+            debrisNext = (debrisNext + 1) % debris.Length;
+            var rb = debris[k];
+            var t = rb.transform;
+            if (!rb.gameObject.activeSelf) DebrisActive++;
+            debrisAge[k] = 0f;
+            Vector2 flat = Random.insideUnitCircle.normalized;
+            t.localScale = new Vector3(Random.Range(0.12f, 0.35f), Random.Range(0.04f, 0.12f), Random.Range(0.12f, 0.4f));
+            t.SetPositionAndRotation(point + new Vector3(flat.x, 0f, flat.y) * 0.4f + Vector3.up * 1.0f, Random.rotation);
+            rb.gameObject.SetActive(true);
+            rb.position = t.position;
+            rb.rotation = t.rotation;
+            rb.linearVelocity = new Vector3(flat.x, 0f, flat.y) * Random.Range(2f, 5f) + Vector3.up * Random.Range(3.5f, 7f);
+            rb.angularVelocity = Random.insideUnitSphere * 8f;
         }
 
         /// <summary>The transformation at the roof: the servo both ways; deploying also flashes, throws a ring of sparks,
@@ -505,11 +747,33 @@ namespace VeyraCity.Gameplay
                 scorch[i].SetPositionAndRotation(f.TransformPoint(scorchLocalPos[i]), f.rotation * scorchLocalRot[i]);
             }
             var puff = new ParticleSystem.EmitParams { applyShapeToPosition = false, startColor = new Color32(255, 255, 255, 255) };
+            var flame = new ParticleSystem.EmitParams { applyShapeToPosition = false, startColor = new Color32(255, 140, 60, 255) };
             for (int i = 0; i < SmokeSlots; i++)
             {
                 var car = smokers[i];
                 if (ReferenceEquals(car, null)) continue;
-                if (car == null || !car.gameObject.activeInHierarchy) { smokers[i] = null; Smoking--; continue; }
+                if (car == null || !car.gameObject.activeInHierarchy)
+                {
+                    smokers[i] = null;
+                    Smoking--;
+                    if (fireLeft[i] > 0f) { fireLeft[i] = 0f; Burning--; }
+                    continue;
+                }
+                if (fireLeft[i] > 0f)   // CB17: flames from the engine bay for the first FireSeconds
+                {
+                    fireLeft[i] -= dt;
+                    if (fireLeft[i] <= 0f) Burning--;
+                    fireDebt[i] += dt * FirePerSecond;
+                    while (fireDebt[i] >= 1f)
+                    {
+                        fireDebt[i] -= 1f;
+                        flame.position = car.TransformPoint(new Vector3(Random.Range(-0.5f, 0.5f), 0.8f, Random.Range(0.6f, 1.6f)));
+                        flame.velocity = Vector3.up * Random.Range(1.8f, 3f) + Random.insideUnitSphere * 0.3f;
+                        flame.startSize = Random.Range(0.5f, 1f);
+                        flame.startLifetime = Random.Range(0.35f, 0.6f);
+                        fire.Emit(flame, 1);
+                    }
+                }
                 smokeDebt[i] += dt * SmokePerSecond;
                 while (smokeDebt[i] >= 1f)
                 {
@@ -521,19 +785,30 @@ namespace VeyraCity.Gameplay
                     smoke.Emit(puff, 1);
                 }
             }
+            for (int i = 0; i < debris.Length; i++)   // CB17: debris goes back to the pool after DebrisSeconds
+            {
+                if (debrisAge[i] >= DebrisSeconds) continue;
+                debrisAge[i] += dt;
+                if (debrisAge[i] >= DebrisSeconds && debris[i].gameObject.activeSelf) { debris[i].gameObject.SetActive(false); DebrisActive--; }
+            }
         }
 
         void OnDestroy()
         {
             if (Active == this) Active = null;
             Kill(boltMesh);
+            Kill(headMesh);
             Kill(discMesh);
+            Kill(debrisMesh);
             Kill(glowMat);
             Kill(sparkMat);
             Kill(smokeMat);
+            Kill(dustMat);
             Kill(softDot);
+            Kill(tracerTex);
             Kill(zap);
             Kill(crack);
+            Kill(clang);
             Kill(servoUp);
             Kill(servoDown);
             Kill(powerUp);
@@ -589,6 +864,25 @@ namespace VeyraCity.Gameplay
                     d[i] = (lp * 1.4f + Mathf.Sin(2f * Mathf.PI * 70f * t) * 0.6f * Mathf.Exp(-t * 30f)) * env;
                 }
                 var c = AudioClip.Create("LaserCrack", n, 1, sr, false);
+                c.SetData(d, 0);
+                return c;
+            }
+
+            /// <summary>CB17: a hit on metal: a short inharmonic ring (four decaying partials) over a noise tick.</summary>
+            public static AudioClip Clang()
+            {
+                int sr = Rate, n = Mathf.RoundToInt(sr * 0.35f);
+                var d = new float[n];
+                var r = new System.Random(5521);
+                float[] f = { 523f, 1187f, 2213f, 3371f }, a = { 0.5f, 0.32f, 0.2f, 0.12f }, k = { 9f, 14f, 22f, 30f };
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)sr, s = 0f;
+                    for (int j = 0; j < 4; j++) s += Mathf.Sin(2f * Mathf.PI * f[j] * t) * a[j] * Mathf.Exp(-t * k[j]);
+                    float noise = (float)(r.NextDouble() * 2 - 1) * Mathf.Exp(-t * 90f) * 0.5f;
+                    d[i] = (s + noise) * Mathf.Min(1f, t * 2000f) * 0.9f;
+                }
+                var c = AudioClip.Create("LaserClang", n, 1, sr, false);
                 c.SetData(d, 0);
                 return c;
             }

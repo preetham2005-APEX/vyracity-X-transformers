@@ -378,6 +378,7 @@ namespace VeyraCity.AI
             // lane or spun), so a driver queued behind it can push without wrecking it; a kinematic car has no mass to give, so any
             // contact with a body still makes it a crash
             if (c.impulse.magnitude < 900f && (c.rigidbody == null || dynamic)) return;
+            if (c.collider.gameObject.layer == VeyraCity.Core.VeyraLayers.Debris) return;   // CB17: a wreck's flying debris never crashes a car
             Crash(c.rigidbody != null ? "contact with " + c.rigidbody.name : "contact with " + c.collider.name);
         }
 

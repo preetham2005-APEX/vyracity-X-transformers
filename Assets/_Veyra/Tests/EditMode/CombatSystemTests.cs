@@ -114,8 +114,12 @@ namespace VeyraCity.Tests
                 r.Trigger.Fire = true;
                 r.Run(0.5f);   // warm-up: pools in use, the FrameCost slot registered
                 var combat = r.Combat;
+                var cam = new Vector3(2f, 3f, -7f);
+                combat.Fx.Present(cam, Quaternion.identity);   // CB17: its FrameCost slot too
                 int before = combat.ShotsFired;
-                Assert.That(() => { for (int i = 0; i < 60; i++) { combat.Tick(0.01f); combat.Step(0.01f); } }, Is.Not.AllocatingGCMemory());   // CB13: and the projectile sweeps
+                // CB13: and the projectile sweeps; CB16: the turret's recoil and heat; CB17: the tracers laid out for the camera
+                Assert.That(() => { for (int i = 0; i < 60; i++) { combat.Tick(0.01f); combat.Step(0.01f); combat.Fx.Present(cam, Quaternion.identity); } },
+                            Is.Not.AllocatingGCMemory());
                 Assert.Greater(combat.ShotsFired, before + 3, "it kept firing while measured");
             }
         }
@@ -198,6 +202,136 @@ namespace VeyraCity.Tests
                 Debug.Log($"[CB15] body lean {leanDeg:0.00} deg, turret off it by {Quaternion.Angle(turret.transform.localRotation, lean.Lean):0.000} deg");
                 Assert.Greater(leanDeg, 0.5f, "the body leans in the turn");
                 Assert.Less(Quaternion.Angle(turret.transform.localRotation, lean.Lean), 0.01f, "the turret leans with it");
+            }
+        }
+
+        [Test]
+        public void Shot_FlashRecoilAndProjectile_SameFrameFromTheSameBarrel()
+        {
+            // CB16: one frame (1/60 s) at a time until a shot leaves: on that frame its barrel flashes, recoils and launches it
+            Assert.That(CombatFxPool.MuzzleFlashSize, Is.InRange(0.8f, 1.0f), "a flash of about a metre");
+            Assert.GreaterOrEqual(CombatFxPool.MuzzleFlashSeconds, 3f / 60f, "visible for at least 3 frames at 60 fps");
+            using (var r = new CombatTestRig())
+            {
+                r.Deploy();
+                r.Run(0.2f);
+                var combat = r.Combat;
+                var turret = combat.Form.Turret;
+                int shots = combat.ShotsFired, flashes = combat.Fx.MuzzleFlashes;
+                r.Trigger.Fire = true;
+                for (int k = 0; k < 30 && combat.ShotsFired == shots; k++) combat.Tick(1f / 60f);
+                Assert.AreEqual(shots + 1, combat.ShotsFired, "one shot");
+                int b = combat.LastBarrel;
+                Vector3 flash = combat.Fx.LastMuzzle;   // the head has kicked up a little since the shot left: compare in centimetres
+                Assert.AreEqual(flashes + 1, combat.Fx.MuzzleFlashes, "the flash on the shot's frame");
+                Assert.Less(Vector3.Distance(flash, turret.MuzzlePoint(b)), 0.05f, "at that barrel's tip");
+                Assert.Greater(Vector3.Distance(flash, turret.MuzzlePoint(1 - b)), 0.15f, "not the other barrel's");
+                Assert.Less(Vector3.Distance(combat.Fx.LastLaunch, flash), 1e-4f, "the projectile leaves where the flash is");
+                Assert.IsTrue(combat.Fx.TracerShape(0, out _, out _, out _, out _, out var head) && Vector3.Distance(head, flash) < 1e-4f,
+                              "and is drawn there on the same frame");
+                Assert.Greater(turret.RecoilNow(b), 0.03f, "that barrel already recoils on the shot's frame");
+                Assert.AreEqual(0f, turret.RecoilNow(1 - b), 1e-5f, "the other barrel does not");
+            }
+        }
+
+        [Test]
+        public void Barrel_RecoilsBackAndHome_HeatsAndGlows_ThenCools()
+        {
+            // CB16: 6-8 cm back in about 0.03 s, home in about 0.09 s; sustained fire heats the barrel until it glows; it cools
+            Assert.That(CombatTurretRig.RecoilOffset(CombatTurretRig.RecoilBackSeconds), Is.InRange(0.06f, 0.08f), "peak recoil");
+            Assert.AreEqual(0f, CombatTurretRig.RecoilOffset(CombatTurretRig.RecoilBackSeconds + CombatTurretRig.RecoilReturnSeconds), 1e-5f, "home");
+            CombatTestRig.ActivateLibrary();
+            var car = new GameObject("Car");
+            try
+            {
+                var turret = CombatTurretRig.Build(car.transform, new Vector3(0f, 1.4f, 0f), 1.2f, 0.3f, -60f);
+                turret.Pose(1f);
+                Vector3 rest = turret.Barrel(0).localPosition;
+                turret.Kick(0);
+                turret.Animate(CombatTurretRig.RecoilBackSeconds);
+                float back = (rest.z - turret.Barrel(0).localPosition.z) * 1.2f;   // the rig is scaled 1.2: back in metres
+                Assert.That(back, Is.InRange(0.06f, 0.08f), "barrel 0 slid back");
+                Assert.AreEqual(rest.z, turret.Barrel(1).localPosition.z, 1e-5f, "barrel 1 stayed");
+                turret.Animate(CombatTurretRig.RecoilReturnSeconds);
+                Assert.AreEqual(rest.z, turret.Barrel(0).localPosition.z, 1e-5f, "and came home");
+                for (int i = 0; i < 12; i++) { turret.Kick(0); turret.Animate(0.25f); }   // a barrel fires every 0.25 s at 8 shots/s
+                Assert.Greater(turret.Heat(0), 0.5f, "a full cell of fire heats it");
+                Assert.IsTrue(turret.Glowing(0), "and it glows");
+                for (int i = 0; i < 60; i++) turret.Animate(0.1f);
+                Assert.AreEqual(0f, turret.Heat(0), 1e-5f, "it cools");
+                Assert.IsFalse(turret.Glowing(0), "and stops glowing");
+            }
+            finally { Object.DestroyImmediate(car); }
+        }
+
+        [Test]
+        public void Tracer_FacesTheCamera_TrailsBehind_NeverThin()
+        {
+            // CB17: the ribbon runs along the flight with its face to the camera, trails speed x TrailSeconds once clear of the
+            // barrel (shorter before), is at least TracerWidth wide and widens with distance (>= ~4 px at 1600x900)
+            CombatTestRig.ActivateLibrary();
+            var profile = ScriptableObject.CreateInstance<CombatFormProfile>();
+            var fx = CombatFxPool.Create(profile, null);
+            try
+            {
+                var v = new Vector3(0f, 0f, profile.BoltSpeed);
+                fx.Launch(new Vector3(0f, 1.5f, 0f), v, new LaserImpact());
+                for (int i = 0; i < 5; i++) fx.Step(0.01f, null);   // 11 m out
+                var cam = new Vector3(4f, 3f, -6f);
+                fx.Present(cam, Quaternion.identity);
+                Assert.IsTrue(fx.TracerShape(0, out float len, out float width, out var face, out var along, out var head));
+                Assert.AreEqual(profile.BoltSpeed * 0.05f, len, 0.01f, "just out of the barrel: as long as it has flown");
+                Assert.GreaterOrEqual(width, profile.TracerWidth);
+                Assert.Greater(Vector3.Dot(along, Vector3.forward), 0.999f, "along the flight");
+                Assert.Greater(Vector3.Dot(face, Vector3.ProjectOnPlane(cam - head, along).normalized), 0.999f, "turned about it to face the camera");
+                for (int i = 0; i < 20; i++) fx.Step(0.01f, null);   // 55 m out
+                fx.Present(new Vector3(0f, 1.5f, 211f), Quaternion.identity);   // seen end-on from 156 m ahead
+                Assert.IsTrue(fx.TracerShape(0, out len, out width, out _, out _, out _));
+                Assert.AreEqual(profile.BoltSpeed * profile.TrailSeconds, len, 0.01f, "the full trail");
+                Assert.GreaterOrEqual(width, 156f * 0.008f - 0.01f, "wider far away, so it never drops under a few pixels");
+            }
+            finally
+            {
+                Object.DestroyImmediate(fx.gameObject);
+                Object.DestroyImmediate(profile);
+            }
+        }
+
+        [Test]
+        public void Impacts_ByWhatWasHit_DestructionThrowsDebrisAndBurns()
+        {
+            // CB17: metal sparks + clang on vehicles, sparks + dust on the world; a destruction adds a fireball, a dust ring,
+            // pooled debris on the Debris layer (back in the pool after its time) and flames for a while
+            CombatTestRig.ActivateLibrary();
+            var profile = ScriptableObject.CreateInstance<CombatFormProfile>();
+            var fx = CombatFxPool.Create(profile, null);
+            var car = new GameObject("Wreck");
+            try
+            {
+                fx.Impact(new Vector3(0f, 1f, 5f), Vector3.back, ImpactKind.Traffic);
+                fx.Impact(new Vector3(0f, 0f, 9f), Vector3.up, ImpactKind.Static);
+                fx.Impact(new Vector3(0f, 1f, 7f), Vector3.back, ImpactKind.Walker);
+                Assert.AreEqual(1, fx.MetalImpacts, "vehicle");
+                Assert.AreEqual(1, fx.WorldImpacts, "world");
+                Assert.AreEqual(3, fx.ImpactCount);
+                fx.Wreck(car.transform, new Vector3(0f, 0.8f, 0f));
+                Assert.AreEqual(1, fx.Destructions);
+                Assert.AreEqual(8, fx.DebrisActive, "debris thrown");
+                foreach (var rb in fx.GetComponentsInChildren<Rigidbody>())
+                    Assert.AreEqual(VeyraCity.Core.VeyraLayers.Debris, rb.gameObject.layer, "debris is on the Debris layer: wheels never stand on it");
+                Assert.AreEqual(1, fx.Burning, "the wreck burns");
+                Assert.AreEqual(1, fx.Smoking, "and smokes");
+                for (int i = 0; i < 60; i++) fx.Tick(0.1f);
+                Assert.AreEqual(0, fx.DebrisActive, "debris back in the pool after its time");
+                for (int i = 0; i < 60; i++) fx.Tick(0.1f);
+                Assert.AreEqual(0, fx.Burning, "the fire burns out");
+                Assert.AreEqual(1, fx.Smoking, "the smoke stays while the wreck is there");
+            }
+            finally
+            {
+                Object.DestroyImmediate(car);
+                Object.DestroyImmediate(fx.gameObject);
+                Object.DestroyImmediate(profile);
             }
         }
 
