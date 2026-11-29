@@ -69,7 +69,26 @@ namespace VeyraCity.UI
         float districtTimer, districtCheck;
         static Texture2D mapTexture;
 
-        sealed class Toast { public Text Text; public float Life; }
+        sealed class Toast { public Text Text; public float Life; public string Key; public int Count; public long Total; public bool Numeric; }
+
+        /// <summary>CB19-Q: the weapon's state on the HUD.</summary>
+        public enum WeaponHud { Stowed, Safe, Ready, Firing, CellLow }
+        /// <summary>CB19-Q: combat feeds pushed by GameFlow (like <see cref="Damage"/>): hull health 0-1, the weapon cell 0-1, the weapon state,
+        /// and the auto-aim lock (tracking something, its world point, inside the aim cone).</summary>
+        public System.Func<float> Health01, Energy01;
+        public System.Func<WeaponHud> WeaponState;
+        public System.Func<(bool has, Vector3 point, bool inCone)> Lock;
+        const float HitSeconds = 0.18f, KillSeconds = 0.45f, ArcSeconds = 1.1f;
+        RectTransform combatPanel, reticle, lockBracket, hitMark, killMark;
+        CanvasGroup hitGroup, killGroup;
+        Image healthFill, energyFill;
+        readonly Image[] lockBars = new Image[8];
+        readonly Image[] damageArcs = new Image[4];
+        readonly float[] arcTimers = new float[4];
+        Text weaponText;
+        int shownWeapon = -1;
+        bool shownLockRed;
+        float hitTimer, killTimer;
 
         public bool Visible
         {
@@ -110,14 +129,16 @@ namespace VeyraCity.UI
             bigText = UIKit.Text(root, "Big", "", 150, TextAnchor.MiddleCenter, UIKit.TextMain, FontStyle.Bold);
             Place(bigText.rectTransform, new Vector2(0f, 0.55f), new Vector2(1f, 0.85f));
             driftText = UIKit.Text(root, "Drift", "", 44, TextAnchor.MiddleCenter, UIKit.Accent2, FontStyle.Bold);
-            Place(driftText.rectTransform, new Vector2(0.25f, 0.70f), new Vector2(0.75f, 0.80f));
+            Place(driftText.rectTransform, new Vector2(0.25f, 0.60f), new Vector2(0.75f, 0.69f));   // CB19-Q: under the toast band, above the reticle
             promptText = UIKit.Text(root, "Prompt", "", 32, TextAnchor.MiddleCenter, UIKit.TextMain, FontStyle.Bold);
             Place(promptText.rectTransform, new Vector2(0.2f, 0.18f), new Vector2(0.8f, 0.26f));
             districtText = UIKit.Text(root, "District", "", 40, TextAnchor.MiddleCenter, UIKit.Accent, FontStyle.Bold);
             Place(districtText.rectTransform, new Vector2(0.2f, 0.86f), new Vector2(0.8f, 0.94f));
-            toastLayer = UIKit.Rect(root, "Toasts", new Vector2(0.3f, 0.585f), new Vector2(0.7f, 0.70f));   // above the car, under the drift chain (iteration 4: they covered the car)
+            // CB19-Q: toasts in a band at the top, under the district name, stacking down; never over the centre reticle
+            toastLayer = UIKit.Rect(root, "Toasts", new Vector2(0.3f, 0.70f), new Vector2(0.7f, 0.855f));
 
             BuildMinimap();
+            BuildCombat();
             // iteration 29: nested canvases so the moving minimap, the cluster's per-frame fills and the screen effects
             // each re-batch on their own instead of rebuilding the whole HUD every frame
             foreach (var t in new Transform[] { clusterRoot, minimapRoot, gpsPanel, speedLines != null ? speedLines.transform : null,
@@ -766,12 +787,234 @@ namespace VeyraCity.UI
         public void ShowToast(string text, Color color, float seconds = 2.2f)
         {
             if (toastLayer == null) return;
-            var t = UIKit.Text(toastLayer, "Toast", text, 34, TextAnchor.MiddleCenter, color, FontStyle.Bold);
-            t.rectTransform.anchorMin = new Vector2(0f, 0f);
-            t.rectTransform.anchorMax = new Vector2(1f, 0f);
-            t.rectTransform.sizeDelta = new Vector2(0f, 54f);
-            toasts.Add(new Toast { Text = t, Life = seconds });
+            SplitToast(text, out string key, out long value, out bool numeric);
+            foreach (var live in toasts)
+            {
+                if (live.Key != key || live.Numeric != numeric) continue;
+                // CB19-Q: a repeat merges into the live toast ("NEAR MISS ×4  +20") instead of stacking
+                live.Count++;
+                live.Total += value;
+                live.Life = Mathf.Max(live.Life, seconds);
+                live.Text.text = MergedToast(key, live.Count, live.Total, numeric);
+                live.Text.color = color;
+                return;
+            }
+            var t = UIKit.Text(toastLayer, "Toast", text, 30, TextAnchor.MiddleCenter, color, FontStyle.Bold);
+            var rt = t.rectTransform;
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.sizeDelta = new Vector2(0f, 40f);
+            rt.anchoredPosition = Vector2.zero;
+            toasts.Add(new Toast { Text = t, Life = seconds, Key = key, Count = 1, Total = value, Numeric = numeric });
             if (toasts.Count > 4) { Destroy(toasts[0].Text.gameObject); toasts.RemoveAt(0); }
+        }
+
+        /// <summary>CB19-Q: a merged toast's text: "NEAR MISS ×4  +20" (or "RECOVERED TO THE ROAD ×2" without points).</summary>
+        public static string MergedToast(string key, int count, long total, bool numeric) =>
+            numeric ? $"{key} ×{count}  +{total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}" : $"{key} ×{count}";
+
+        /// <summary>CB19-Q: "NEAR MISS  +5" is key "NEAR MISS" worth 5; a text without a trailing " +number" is its own key.</summary>
+        public static void SplitToast(string text, out string key, out long value, out bool numeric)
+        {
+            key = text;
+            value = 0;
+            numeric = false;
+            int plus = text.LastIndexOf(" +", System.StringComparison.Ordinal);
+            if (plus < 0) return;
+            if (!long.TryParse(text.Substring(plus + 2).Replace(",", ""), System.Globalization.NumberStyles.Integer,
+                               System.Globalization.CultureInfo.InvariantCulture, out value)) { value = 0; return; }
+            key = text.Substring(0, plus).TrimEnd();
+            numeric = true;
+        }
+
+        // ------------------------------------------------------------------ CB19-Q: combat
+
+        /// <summary>
+        /// CB19-Q: the hull and cell bars with the weapon state just above the cluster's nitro column; a centre reticle, a lock bracket
+        /// on the auto-aim target (red inside the aim cone), white hit and red kill markers around the reticle, and four damage-direction
+        /// arcs (front, right, back, left) that flash when the car takes damage.
+        /// </summary>
+        void BuildCombat()
+        {
+            combatPanel = UIKit.Box(root, "CombatStatus", new Vector2(1f, 0f), new Vector2(-50f, 330f), new Vector2(240f, 66f));
+            UIKit.Image(combatPanel, new Color(0.015f, 0.02f, 0.035f, 0.5f), UIKit.SoftRect);
+            healthFill = CombatBar("Hull", "HULL", 8f, UIKit.Good);
+            energyFill = CombatBar("Cell", "CELL", 26f, UIKit.Accent);
+            weaponText = UIKit.Text(combatPanel, "Weapon", "", 13, TextAnchor.UpperLeft, UIKit.TextDim, FontStyle.Bold);
+            PlaceTopLeft(weaponText.rectTransform, new Vector2(10f, -44f), new Vector2(224f, 18f));
+            combatPanel.gameObject.SetActive(false);
+
+            reticle = CentreBox("Reticle", new Vector2(30f, 30f));
+            UIKit.Image(reticle, new Color(1f, 1f, 1f, 0.6f), UIKit.Ring);
+            var dot = UIKit.Box(reticle, "Dot", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(4f, 4f));
+            dot.pivot = new Vector2(0.5f, 0.5f);
+            UIKit.Image(dot, new Color(1f, 1f, 1f, 0.85f), UIKit.Circle);
+            reticle.gameObject.SetActive(false);
+            hitMark = Cross("HitMarker", 13f, 10f, 2.5f, Color.white, out hitGroup);
+            killMark = Cross("KillMarker", 18f, 16f, 4f, UIKit.Bad, out killGroup);
+
+            lockBracket = CentreBox("LockBracket", new Vector2(80f, 80f));
+            for (int k = 0; k < 4; k++)
+            {
+                var corner = new Vector2(k == 1 || k == 2 ? 1f : 0f, k < 2 ? 1f : 0f);
+                for (int b = 0; b < 2; b++)
+                {
+                    var bar = UIKit.Rect(lockBracket, "Corner" + k + b, corner, corner);
+                    bar.pivot = corner;
+                    bar.sizeDelta = b == 0 ? new Vector2(18f, 3f) : new Vector2(3f, 18f);
+                    bar.anchoredPosition = Vector2.zero;
+                    lockBars[k * 2 + b] = UIKit.Image(bar, Color.white);
+                }
+            }
+            lockBracket.gameObject.SetActive(false);
+
+            for (int k = 0; k < 4; k++)
+            {
+                var rt = CentreBox("DamageArc" + k, new Vector2(300f, 300f));
+                rt.localRotation = Quaternion.Euler(0f, 0f, 32f - 90f * k);   // a 65 degree arc centred on the top, right, bottom, left
+                var img = rt.gameObject.AddComponent<Image>();
+                img.sprite = UIKit.Ring;
+                img.type = Image.Type.Filled;
+                img.fillMethod = Image.FillMethod.Radial360;
+                img.fillOrigin = (int)Image.Origin360.Top;
+                img.fillClockwise = true;
+                img.fillAmount = 0.18f;
+                img.color = new Color(1f, 0.15f, 0.1f, 0f);
+                img.raycastTarget = false;
+                damageArcs[k] = img;
+            }
+        }
+
+        Image CombatBar(string name, string label, float top, Color c)
+        {
+            var t = UIKit.Text(combatPanel, name + "Label", label, 13, TextAnchor.MiddleLeft, UIKit.TextDim, FontStyle.Bold);
+            PlaceTopLeft(t.rectTransform, new Vector2(10f, -top + 2f), new Vector2(50f, 16f));
+            var back = UIKit.Box(combatPanel, name, new Vector2(0f, 1f), new Vector2(58f, -top - 2f), new Vector2(172f, 10f));
+            UIKit.Image(back, new Color(1f, 1f, 1f, 0.07f));
+            var f = UIKit.Rect(back, "Fill", Vector2.zero, Vector2.one);
+            var img = f.gameObject.AddComponent<Image>();
+            img.sprite = UIKit.Texture2DSprite();
+            img.type = Image.Type.Filled;
+            img.fillMethod = Image.FillMethod.Horizontal;
+            img.color = c;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        RectTransform CentreBox(string name, Vector2 size)
+        {
+            var rt = UIKit.Rect(root, name, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = size;
+            rt.anchoredPosition = Vector2.zero;
+            return rt;
+        }
+
+        /// <summary>Four short bars on the diagonals around the centre, <paramref name="r"/> px out (a hit or kill marker), hidden.</summary>
+        RectTransform Cross(string name, float r, float len, float thick, Color c, out CanvasGroup group)
+        {
+            var rt = CentreBox(name, new Vector2(2f * (r + len), 2f * (r + len)));
+            for (int k = 0; k < 4; k++)
+            {
+                float a = 45f + 90f * k;
+                var bar = UIKit.Rect(rt, "Bar" + k, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+                bar.pivot = new Vector2(0.5f, 0.5f);
+                bar.sizeDelta = new Vector2(len, thick);
+                bar.anchoredPosition = new Vector2(Mathf.Cos(a * Mathf.Deg2Rad), Mathf.Sin(a * Mathf.Deg2Rad)) * (r + len * 0.5f);
+                bar.localRotation = Quaternion.Euler(0f, 0f, a);
+                UIKit.Image(bar, c);
+            }
+            group = rt.gameObject.AddComponent<CanvasGroup>();
+            group.blocksRaycasts = false;
+            rt.gameObject.SetActive(false);
+            return rt;
+        }
+
+        /// <summary>CB19-Q: a landed hit: the white hit marker, or the red kill marker when it destroyed the target (called in the impact's step).</summary>
+        public void HitMarker(bool kill)
+        {
+            var m = kill ? killMark : hitMark;
+            if (m == null) return;
+            if (kill) { killTimer = KillSeconds; killGroup.alpha = 1f; }
+            else { hitTimer = HitSeconds; hitGroup.alpha = 1f; }
+            m.gameObject.SetActive(true);
+        }
+
+        /// <summary>CB19-Q: the car took damage from <paramref name="angleDeg"/> (from the camera's forward, clockwise from above): that side's arc flashes.</summary>
+        public void DamageFrom(float angleDeg)
+        {
+            int k = DamageSector(angleDeg);
+            arcTimers[k] = ArcSeconds;
+            var c = damageArcs[k].color;
+            c.a = 0.8f;
+            damageArcs[k].color = c;
+        }
+
+        /// <summary>CB19-Q: the arc for a hit from <paramref name="angleDeg"/> (clockwise from the camera's forward): 0 front, 1 right, 2 back, 3 left.</summary>
+        public static int DamageSector(float angleDeg) => Mathf.Clamp((int)(Mathf.Repeat(angleDeg + 45f, 360f) / 90f), 0, 3);
+
+        void UpdateCombat(float dt)
+        {
+            if (combatPanel == null) return;
+            bool show = Health01 != null;
+            if (combatPanel.gameObject.activeSelf != show) combatPanel.gameObject.SetActive(show);
+            var ws = WeaponState != null ? WeaponState() : WeaponHud.Stowed;
+            if (show)
+            {
+                float h = Mathf.Clamp01(Health01());
+                healthFill.fillAmount = h;
+                healthFill.color = h < 0.3f ? UIKit.Bad : h < 0.6f ? UIKit.Amber : UIKit.Good;
+                energyFill.fillAmount = Energy01 != null ? Mathf.Clamp01(Energy01()) : 0f;
+                if ((int)ws != shownWeapon)
+                {
+                    shownWeapon = (int)ws;
+                    weaponText.text = ws == WeaponHud.Stowed ? "LASER STOWED" : ws == WeaponHud.Safe ? "WEAPONS OFF HERE"
+                                    : ws == WeaponHud.Firing ? "FIRING" : ws == WeaponHud.CellLow ? "CELL RECHARGING" : "LASER READY";
+                    weaponText.color = ws == WeaponHud.Firing ? UIKit.Amber : ws == WeaponHud.CellLow ? UIKit.Bad : ws == WeaponHud.Ready ? UIKit.Good : UIKit.TextDim;
+                }
+            }
+            bool armed = ws >= WeaponHud.Ready;
+            if (reticle.gameObject.activeSelf != armed) reticle.gameObject.SetActive(armed);
+            bool locked = false;
+            var cam = armed && Lock != null ? Camera.main : null;
+            if (cam != null)
+            {
+                var (has, point, inCone) = Lock();
+                Vector3 sp = has ? cam.WorldToScreenPoint(point) : default;
+                if (has && sp.z > 0.5f && RectTransformUtility.ScreenPointToLocalPointInRectangle(root, sp, null, out var local))
+                {
+                    locked = true;
+                    lockBracket.anchoredPosition = local;
+                    float px = 2.6f / sp.z * Screen.height / (2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad));   // a car's width on screen
+                    float size = Mathf.Clamp(px * root.rect.width / Mathf.Max(1, Screen.width), 44f, 170f);
+                    lockBracket.sizeDelta = new Vector2(size, size);
+                    if (inCone != shownLockRed || !lockBracket.gameObject.activeSelf)
+                    {
+                        shownLockRed = inCone;
+                        for (int i = 0; i < lockBars.Length; i++) lockBars[i].color = inCone ? UIKit.Bad : Color.white;
+                    }
+                }
+            }
+            if (lockBracket.gameObject.activeSelf != locked) lockBracket.gameObject.SetActive(locked);
+            FadeMarker(hitMark, hitGroup, ref hitTimer, HitSeconds, dt);
+            FadeMarker(killMark, killGroup, ref killTimer, KillSeconds, dt);
+            for (int k = 0; k < 4; k++)
+            {
+                if (arcTimers[k] <= 0f) continue;
+                arcTimers[k] -= dt;
+                var c = damageArcs[k].color;
+                c.a = Mathf.Clamp01(arcTimers[k] / ArcSeconds) * 0.8f;
+                damageArcs[k].color = c;
+            }
+        }
+
+        static void FadeMarker(RectTransform mark, CanvasGroup group, ref float timer, float length, float dt)
+        {
+            if (timer <= 0f) return;
+            timer -= dt;
+            if (timer <= 0f) { mark.gameObject.SetActive(false); return; }
+            group.alpha = Mathf.Clamp01(timer / length * 1.5f);
         }
 
         void Update()
@@ -788,6 +1031,7 @@ namespace VeyraCity.UI
             UpdateMinimap();
             UpdateGps();
             UpdateDistrict(dt);
+            UpdateCombat(dt);
 
             if (bigTimer > 0f)
             {
@@ -803,7 +1047,7 @@ namespace VeyraCity.UI
                 t.Life -= dt;
                 int idx = toasts.Count - 1 - i;
                 var rt = t.Text.rectTransform;
-                rt.anchoredPosition = Vector2.Lerp(rt.anchoredPosition, new Vector2(0f, 24f + idx * 44f), dt * 10f);
+                rt.anchoredPosition = Vector2.Lerp(rt.anchoredPosition, new Vector2(0f, -idx * 38f), dt * 10f);   // CB19-Q: newest on top, stacking down
                 var c = t.Text.color;
                 c.a = Mathf.Clamp01(t.Life * 2f);
                 t.Text.color = c;

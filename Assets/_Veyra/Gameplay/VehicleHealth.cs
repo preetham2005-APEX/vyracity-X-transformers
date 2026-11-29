@@ -29,6 +29,8 @@ namespace VeyraCity.Gameplay
         public bool Shielded => Time.time < shieldUntil;
         /// <summary>Raised on every change of state (and with Healthy after <see cref="Restore"/>).</summary>
         public event Action<VehicleHealth, State> Changed;
+        /// <summary>CB19-Q: damage taken (amount, where), whether or not the state changes.</summary>
+        public event Action<VehicleHealth, float, Vector3> Damaged;
 
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         VehicleDurabilityProfile profile;
@@ -97,6 +99,7 @@ namespace VeyraCity.Gameplay
         {
             if (Condition == State.Destroyed || amount <= 0f || Shielded) return false;
             Health = Mathf.Max(0f, Health - amount);
+            Damaged?.Invoke(this, amount, at);   // CB19-Q: the HUD's damage-direction arcs
             float f = Health01;
             var next = Health <= 0f ? State.Destroyed : f < profile.CriticalBelow ? State.Critical : f < profile.DamagedBelow ? State.Damaged : State.Healthy;
             if (VehicleEventLog.Enabled) VehicleEventLog.Event("health", name, at, $"{why}: -{amount:0} -> {Health:0}/{Max:0} ({next})");

@@ -1339,6 +1339,13 @@ namespace VeyraCity.Gameplay
             playerHealth = player.gameObject.AddComponent<VehicleHealth>();
             playerHealth.Bind(db != null ? db.Durability : null, VehicleHealth.Kind.Car, playerDriver);
             playerHealth.Changed += OnPlayerHealth;
+            // CB19-Q: combat HUD: hull and cell bars, weapon state, reticle and lock bracket, hit and kill markers, damage arcs
+            hud.Health01 = () => playerHealth != null ? playerHealth.Health01 : 1f;
+            hud.Energy01 = () => playerCombat != null ? playerCombat.Energy01 : 0f;
+            hud.WeaponState = WeaponHudState;
+            hud.Lock = WeaponLock;
+            playerCombat.Landed += kind => { if (kind != ImpactKind.Static && hud != null) hud.HitMarker(kind == ImpactKind.Wreck); };
+            playerHealth.Damaged += OnPlayerDamaged;
             if (activities != null) { activities.Player = player; activities.Hud = hud; activities.Save = () => save; activities.Persist = () => { if (string.IsNullOrEmpty(iterShotDir)) SaveSystem.Save(save); }; }   // captures never write the profile
             traffic.PlayerCar = player;
             var parked = GetComponentInChildren<ParkedCars>();
@@ -1362,6 +1369,28 @@ namespace VeyraCity.Gameplay
         void OnNearMiss() => hud.ShowToast("NEAR MISS  +5", UIKit.Amber, 1.4f);
 
         bool lookBackHeld;
+
+        /// <summary>CB19-Q: the weapon's state for the HUD.</summary>
+        HudController.WeaponHud WeaponHudState()
+        {
+            if (playerCombat == null || playerForm == null || !playerForm.IsAssault) return HudController.WeaponHud.Stowed;
+            if (!playerCombat.WeaponsFree) return HudController.WeaponHud.Safe;
+            if (!playerCombat.CanFire) return HudController.WeaponHud.CellLow;
+            return playerCombat.TriggerHeld ? HudController.WeaponHud.Firing : HudController.WeaponHud.Ready;
+        }
+
+        (bool has, Vector3 point, bool inCone) WeaponLock() =>
+            playerCombat != null && playerCombat.TryGetLock(out var p, out bool inCone) ? (true, p, inCone) : (false, default(Vector3), false);
+
+        /// <summary>CB19-Q: the player's car took damage at <paramref name="at"/>: the HUD arc on that side (seen from the camera) flashes.</summary>
+        void OnPlayerDamaged(VehicleHealth h, float amount, Vector3 at)
+        {
+            if (h != playerHealth || hud == null || player == null) return;
+            Vector3 fwd = Vector3.ProjectOnPlane(chaseCamera != null ? chaseCamera.transform.forward : player.transform.forward, Vector3.up);
+            Vector3 to = Vector3.ProjectOnPlane(at - player.transform.position, Vector3.up);
+            if (fwd.sqrMagnitude < 1e-4f || to.sqrMagnitude < 1e-4f) return;
+            hud.DamageFrom(Vector3.SignedAngle(fwd, to, Vector3.up));
+        }
 
         VehicleHealth playerHealth;
         Coroutine wreckedRoutine;

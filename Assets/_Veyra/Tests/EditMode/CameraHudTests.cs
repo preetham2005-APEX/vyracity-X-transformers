@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using UnityEngine;
 using VeyraCity.Gameplay;
+using VeyraCity.UI;
 using Object = UnityEngine.Object;
 
 namespace VeyraCity.Tests
@@ -47,6 +48,27 @@ namespace VeyraCity.Tests
                 }
                 finally { Object.DestroyImmediate(go); }
             }
+        }
+
+        [Test]
+        public void HudToasts_MergeRepeats_DamageArcsBySide()
+        {
+            HudController.SplitToast("NEAR MISS  +5", out string key, out long value, out bool numeric);
+            Assert.AreEqual("NEAR MISS", key);
+            Assert.AreEqual(5, value);
+            Assert.IsTrue(numeric);
+            HudController.SplitToast("DRIFT +1,200", out key, out value, out numeric);
+            Assert.AreEqual("DRIFT", key);
+            Assert.AreEqual(1200, value, "thousands separators");
+            HudController.SplitToast("RECOVERED TO THE ROAD", out key, out _, out numeric);
+            Assert.AreEqual("RECOVERED TO THE ROAD", key);
+            Assert.IsFalse(numeric);
+            Assert.AreEqual("NEAR MISS ×4  +20", HudController.MergedToast("NEAR MISS", 4, 20, true));
+            Assert.AreEqual("RECOVERED TO THE ROAD ×2", HudController.MergedToast("RECOVERED TO THE ROAD", 2, 0, false));
+            Assert.AreEqual(0, HudController.DamageSector(10f), "ahead");
+            Assert.AreEqual(1, HudController.DamageSector(100f), "right");
+            Assert.AreEqual(2, HudController.DamageSector(-170f), "behind");
+            Assert.AreEqual(3, HudController.DamageSector(-80f), "left");
         }
     }
 }

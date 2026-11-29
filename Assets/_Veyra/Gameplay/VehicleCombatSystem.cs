@@ -63,6 +63,28 @@ namespace VeyraCity.Gameplay
         public event Action<VehicleCombatSystem> Fired;
         /// <summary>Raised when a shot lands (hit markers, scoring).</summary>
         public event Action<LaserImpact> Impact;
+        /// <summary>CB19-Q: raised with what each landed shot hit (Wreck = this hit destroyed it): hit and kill markers.</summary>
+        public event Action<ImpactKind> Landed;
+        /// <summary>CB19-Q: the trigger is held while the weapon is armed.</summary>
+        public bool TriggerHeld { get; private set; }
+        /// <summary>CB19-Q: the cell holds at least one shot.</summary>
+        public bool CanFire => profile != null && weapon.Energy >= profile.EnergyPerShot;
+
+        /// <summary>
+        /// CB19-Q: what the auto-aim is tracking (a vehicle's centre of mass or a walker's chest) and whether it is inside the aim cone
+        /// now (it had a clear line of sight at the last scan, 10 Hz). False with nothing tracked.
+        /// </summary>
+        public bool TryGetLock(out Vector3 point, out bool inCone)
+        {
+            point = default;
+            inCone = false;
+            if (target != null) point = target.worldCenterOfMass;
+            else if (targetWalker < 0 || walkers == null || !walkers.ChestOf(targetWalker, out point)) return false;
+            var turret = form != null ? form.Turret : null;
+            Vector3 from = turret != null ? turret.Pitch.position : vehicle.transform.position;
+            inCone = Vector3.Angle(vehicle.transform.forward, point - from) <= (target != null ? profile.AutoAimConeDeg : profile.WalkerAimConeDeg);
+            return true;
+        }
 
         /// <summary>Binds the weapon to a vehicle and its transformation. Traffic and rivals are optional auto-aim
         /// targets; walkers (optional) panic near impacts and a firing turret. Without a profile the transformation's
@@ -121,6 +143,7 @@ namespace VeyraCity.Gameplay
                 weapon.Tick(dt, profile);
                 sinceMuzzleAlarm += dt;
                 bool armed = WeaponsFree && form != null && form.IsAssault && form.Turret != null;
+                TriggerHeld = armed && intent.Fire;
                 Aim(dt, armed, intent.Fire);
                 if (armed && intent.Fire && weapon.TryFire(profile)) Fire();
                 if (form != null && form.Turret != null) form.Turret.Animate(dt);   // CB16: after the shot, so its recoil shows this frame
@@ -263,8 +286,10 @@ namespace VeyraCity.Gameplay
 
         void OnArrived(LaserImpact hit)
         {
-            hitsByKind[(int)LaserImpacts.Apply(hit, fx, walkers, profile)]++;
+            var kind = LaserImpacts.Apply(hit, fx, walkers, profile);
+            hitsByKind[(int)kind]++;
             Impact?.Invoke(hit);
+            Landed?.Invoke(kind);   // CB19-Q: in the same physics step as the impact effect, so the marker shows on the same frame
         }
 
         void OnFormChanged(VehicleTransformation t, VehicleTransformation.Form f)

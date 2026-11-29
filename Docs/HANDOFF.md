@@ -21,14 +21,22 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
 - **CB15, CB14, S6 committed** (2026-11-30): turret leans with the body; weapons only in free roam or races that allow them; no box-car
   rivals (BUG-189). Evidence `Logs/CB14/`.
 
-## Current card: S4 — make combat visible
-Nothing started. Order: CB16 (per-barrel recoil, head kick, heat glow, 0.9 m flash ≥ 3 frames, light ≥ 1.2 m ahead, all on the same
-frame from the same barrel), CB17 (camera-facing tracer replacing the 8 cm box: HDR core 0.15 m, glow 0.5 m, length = speed × 0.025 s,
-0.08 s trail, readable end-on; impacts by kind; ≤ 0.5 ms CPU / GPU), CAM-Q (`GameFlow` wires `PlayerDriverInput.LookBackHeld` →
-`ChaseCamera.LookBack`; Combat-Chase framing 2.4 m up / 7 m back while deployed; 0.4 s blends instead of cuts; per-car hood eye from the
-own colliders; `SettingsData.CameraMode`; camera tour hood view clean), CB19-Q (health + energy bars, weapon state, reticle + lock
-bracket, hit / kill markers, damage arcs, toasts to a top band with repeat merging). Details in the session-2 plan
-(`C:\Users\TALLA SHREYAS\.claude\plans\snuggly-floating-stroustrup.md`). Then S5 (road corridor audit, width proposal to the user).
+- **CB16 + CB17 committed** (2026-11-30, 26fe647ce): recoil, flash, heat glow; tracers, impacts by kind, destruction FX. Evidence
+  `Logs/CB16/`, `Screenshots/2026-11-30_CB16/` (frame clips `clip_shot_*`, `clip_hit_*`; sheets made with `Tools/contact_sheet.py`).
+
+## Current card: S4 rest — CAM-Q + CB19-Q (code written, not yet run or committed)
+- CAM-Q (`Gameplay/ChaseCamera.cs`, `GameFlow.cs`, `GameData.cs`, `Tools/Blender/process_downloaded_car.py`): `SetMode` blends 0.4 s
+  (start pose kept in the car's space); `Combat` framing 2.4 m up / 7 m back / look 1.2 m up 10 m ahead while the turret is out;
+  per-car `HoodEyeFor` (Cam_Hood empty, else 0.35 m over the own colliders at a quarter length ahead, raised until 0.2 m clear);
+  `LateUpdate` → public `Tick(dt)`; look-back from `PlayerDriverInput.LookBackHeld` (edge-written in `GameFlow.Update`);
+  `SettingsData.CameraMode` saved on cycle and applied at start; Blender script adds Cam_Hood / Cam_Bumper / Cam_Driver empties
+  (syntax-checked only, not run in Blender).
+- CB19-Q (`UI/HudController.cs`, `GameFlow.cs`, `VehicleCombatSystem.cs`, `VehicleHealth.cs`): HULL / CELL bars + weapon state above
+  the cluster, centre reticle, lock bracket (red in the aim cone), hit / kill markers (`Landed` event, same step as the impact),
+  damage arcs (`VehicleHealth.Damaged`), toasts in a top band (0.70-0.855) merging repeats ("NEAR MISS ×4  +20").
+- Tests: `Tests/EditMode/CameraHudTests.cs` (new). Run: `powershell -ExecutionPolicy Bypass -File Logs\CAMQ\run.ps1`
+  (Tests, Build, Combat with clips, CameraTour; P0 baseline: 1240 own-car frames, all 62 bonnet views).
+- Then S5 (road corridor audit `Editor/RoadCorridorAudit.cs` on `VeyraCity.unity` in batch, alone; width proposal to the user).
 
 ## Deferred: S2 — remaining Phase-1 road defects
 What is left for "all three routes pass their driving rules":
