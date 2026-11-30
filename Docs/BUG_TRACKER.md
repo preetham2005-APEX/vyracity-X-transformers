@@ -2,7 +2,7 @@
 
 Bugs before 2026-11-09 evening are in the design repo, `E:\PROJECT BANGERRR\Docs\BUG_TRACKER.md` (read-only); every bug still open there is carried over below. Full baseline: `Docs/AUDIT.md` (card S2).
 
-**IDs.** BUG-001 to BUG-004 use the playbook's definitions (card S2). The design repo used BUG-002/003/004 for road-data bugs; those are renumbered **BUG-034/035/036** (old ID noted). Other design-repo IDs are kept. New findings start at BUG-037. Severity: Critical (blocks play or builds), High (breaks a core rule or a race), Medium, Low.
+**IDs.** BUG-001 to BUG-004 use the playbook's definitions (card S2). The design repo used BUG-002/003/004 for road-data bugs; those are renumbered **BUG-034/035/036** (old ID noted). Other design-repo IDs are kept. New findings start at BUG-037. **Lanes (2026-12-01):** the world lane (veyra-world, D:\VeyraCity) takes BUG-192 to BUG-249, the combat lane (veyra-combat, D:\VeyraCity-combat) BUG-250 upwards; the combat lane lists its bugs in `Docs/LANE_COMBAT.md` and they are folded in here at each merge. Severity: Critical (blocks play or builds), High (breaks a core rule or a race), Medium, Low.
 
 ## Open
 

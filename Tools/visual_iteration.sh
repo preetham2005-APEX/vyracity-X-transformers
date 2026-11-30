@@ -94,6 +94,10 @@ while [ $# -gt 0 ]; do
 done
 DIR="Screenshots/$(date +%Y-%m-%d)_iter$N"
 mkdir -p Logs/A8 "$DIR"
+# LANES: hold the heavy slot (one Unity / build / game at a time across checkouts) for this whole script
+SLOT_PS1="$(cygpath -w "$PWD/Tools/heavy_slot.ps1")"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$SLOT_PS1" -Action Acquire -Job "visual_iteration_$N" -HolderParent
+trap 'powershell -NoProfile -ExecutionPolicy Bypass -File "$SLOT_PS1" -Action Release -HolderParent' EXIT
 
 if [ $IMPORT -eq 1 ] || [ $BUILD -eq 1 ] || [ ${#METHODS[@]} -gt 0 ]; then
   while [ -f Temp/UnityLockfile ]; do sleep 20; done

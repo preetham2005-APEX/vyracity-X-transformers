@@ -33,6 +33,10 @@ export TEMP="$VC_TEMP/VeyraCity" TMP="$VC_TEMP/VeyraCity"
 # --- end E0.1b paths ---
 mkdir -p "$TEMP"  # E0.1b: the temp folder may not exist yet on a new PC (veyra_paths.cmd creates its own too)
 cd "$VC_PROJECT_U" || exit 1
+# LANES: hold the heavy slot (one Unity / build / game at a time across checkouts) for this whole script
+SLOT_PS1="$(cygpath -w "$PWD/Tools/heavy_slot.ps1")"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$SLOT_PS1" -Action Acquire -Job d2_bug170_routes -HolderParent
+trap 'powershell -NoProfile -ExecutionPolicy Bypass -File "$SLOT_PS1" -Action Release -HolderParent' EXIT
 OUT=${D2_OUT:-Logs/D2_BUG170}
 mkdir -p "$OUT"
 busy() { tasklist 2>/dev/null | grep -qiE "^VeyraCity\.exe" && return 0; powershell -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter \"Name='Unity.exe'\" | Where-Object { \$_.CommandLine -match 'VeyraCity' }).Count" | grep -qv '^0'; }

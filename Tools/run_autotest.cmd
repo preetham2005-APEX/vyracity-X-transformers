@@ -19,7 +19,10 @@ if not exist "%EXE%" (echo "%EXE%" not found: build it first with Tools\build_de
 if not exist "%PROJECT%\Logs" mkdir "%PROJECT%\Logs"
 if exist "%PROJECT%\Logs\stats.json" del /q "%PROJECT%\Logs\stats.json"
 echo Running %BUILD% route %ROUTE% for %SECS% s ...
+rem LANES: one heavy process (Unity, build, game) at a time across checkouts; held for this cmd.exe (a caller holding it passes through)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0heavy_slot.ps1" -Action Acquire -Job autotest_%ROUTE% -HolderParent
 start "" /wait "%EXE%" -screen-width 2560 -screen-height 1440 -screen-fullscreen 1 -autotest %SECS% -route %ROUTE% -statsPath "%PROJECT%\Logs\stats.json" -logFile "%PROJECT%\Logs\player.log" -veyraSaveDir "%PROJECT%\Logs\autotest_save" %4 %5 %6 %7 %8 %9
 set RC=%ERRORLEVEL%
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0heavy_slot.ps1" -Action Release -HolderParent
 echo Player exit code %RC%. Stats: %PROJECT%\Logs\stats.json  Log: %PROJECT%\Logs\player.log
 exit /b %RC%

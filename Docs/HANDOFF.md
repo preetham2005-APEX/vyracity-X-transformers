@@ -69,6 +69,13 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
 gone since S1 (it was a signal pole on the deck).
 
 ## How to run things (this laptop)
+- **One heavy process at a time across both checkouts (LANES):** every stage script and `Tools\build_dev.cmd`, `build_release.cmd`,
+  `run_autotest.cmd` take the heavy slot first (`Tools\heavy_slot.ps1`, lock `D:\VeyraCoord\heavy.lock`, log `heavy_slot.log`) and
+  release it at the end; a lane that has waited 20 minutes goes next; a lock whose process is gone is taken over. Status:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File Tools\heavy_slot.ps1 -Action Status`. Self-test (no Unity):
+  `Tools\heavy_slot_test.ps1`. Never start Unity.exe or VeyraCity.exe by hand without it. Board: `D:\VeyraCoord\BOARD.md`.
+- QA stages for either checkout: `powershell -ExecutionPolicy Bypass -File Logs\QA\run.ps1 -Stage editmode|playmode|build|harness|routes|regress|streets|combat [-Out <dir>]`
+  (the project is the folder above `Logs\QA`; `Logs/` is not in git, so each checkout keeps its own copy).
 - Free commit first: `(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory` (≥ 6 GB for a build, ≥ 4.5 GB for a player; the C: page
   file is system managed and can grow). One heavy process at a time; the laptop runs hot, so the stage script pauses 60 s between runs.
 - Tests + harness: `powershell -ExecutionPolicy Bypass -File Logs\P5\final\stage1.ps1` (EditMode, PlayMode, `CombatTestHarness.Run`).
