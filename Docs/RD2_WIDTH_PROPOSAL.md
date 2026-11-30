@@ -60,3 +60,6 @@ Not counted (spawned at run time, positions from the placement CSVs): street fur
 - **Decision (2026-11-30, BUG-183): the user approved the recommended widths:** MW 32, EX 24, HW 22, AR 22, CO 13.5, SV 12, MT 9.5,
   RU 9, GR 7 m (RW stays 45). The rebuild (derived width override, drive surface, markings, sidewalks, placement offsets) is the next
   session's job; the plan and the stretches that need care are in `Docs/HANDOFF.md`.
+- **RD3 pilot and the user's decisions (2026-11-30, session 2B brief):** the D1 pilot (RD3, commit e6ff22127) is approved. **No centre turn
+  lane on arterials:** AR keeps 2 + 2 lanes of 3.4 m from the centre line (`RoadPath.LaneOffset`), and its extra 2 m stays in the kerb
+  lanes. Rollout order: D5 Westhaven alone next, then every remaining district in one go if D5's checks pass.

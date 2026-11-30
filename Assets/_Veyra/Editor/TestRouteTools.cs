@@ -58,12 +58,26 @@ namespace VeyraCity.EditorTools
 
             var night = Race16Lap(net, 70f, log);
 
+            // T1 / T1b (session 2B): about 10 minutes through D1's streets, the A1 Crown Bridge approach (BUG-190) and D5's grid, for
+            // -veyraTrafficHeightTest (traffic heights at every distance) and the street-life counts, with -veyraAutotestTraffic
+            var streets = new List<VeyraTestRoute.Segment>
+            {
+                Seg("A22", 0f, 860f, 50f, "D1 collector"),
+                Seg("D1-X4000-0", 100f, 1500f, 50f, "D1 grid street"),
+                Seg("D1-Y2600-0", 1500f, 100f, 50f, "D1 grid street, the other way"),
+                Seg("A1", 1300f, 2075f, 60f, "Crown Avenue over the Crown Bridge approach (BUG-190)"),
+                Seg("D5-X1600-0", 100f, 1700f, 50f, "D5 grid street"),
+                Seg("D5-Y2150-0", 1900f, 300f, 50f, "D5 grid street, the other way"),
+                Seg("A3", 100f, 1800f, 60f, "D5 arterial"),
+            };
+
             Directory.CreateDirectory(RouteDir);
             var routes = new List<VeyraTestRoute>
             {
                 Save("R_SMOKE", "≈ 60 s smoke drive: Crown Avenue over Crown Bridge, then Meridian Boulevard over Meridian Bridge (card V0).", 12f, smoke, net, log),
                 Save("R_BRIDGES", "Every structure with 150 m approaches, 90 km/h on MW/EX/HW and 60 km/h elsewhere (card V0).", 12f, bridges, net, log),
                 Save("R_DOWNTOWN_NIGHT", "RACE-16 Midnight Crown Circuit (A22, A2, A1, A4): one lap at 70 km/h at 23:00 (card V0).", 23f, night, net, log),
+                Save("R_STREETS", "D1 streets, the A1 Crown Bridge approach and D5's grid at 50-60 km/h, noon: traffic heights and street life (T1 / T1b).", 12f, streets, net, log),
             };
 
             Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath));

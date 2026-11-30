@@ -48,6 +48,7 @@ namespace VeyraCity.AI
             bool any = false;
             foreach (var c in GetComponentsInChildren<Collider>(true))
             {
+                if (!c.enabled) continue;   // T1: the TippedHull box (disabled while upright) is not where the wheels go
                 var wb = c.bounds;   // world-space, axis aligned: fine for a car standing level
                 var local = new Bounds(transform.InverseTransformPoint(wb.center), Vector3.zero);
                 local.Encapsulate(transform.InverseTransformPoint(wb.min));

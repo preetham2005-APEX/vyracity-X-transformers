@@ -32,7 +32,13 @@ namespace VeyraCity.AI
         RollingBody rolling;
         bool dynamic;
         int projHint;
-        float groundProbeTimer, groundOffset;
+        /// <summary>T1 (BUG-191): the surface under the lane point, every step, lane and junction curve alike.</summary>
+        readonly GroundFollower ground = new GroundFollower();
+        /// <summary>The junction curve's reference height runs from the lane polyline at its start to the next road's at its end.</summary>
+        float turnRef0, turnRef3;
+        /// <summary>The car's height above its ground (QA: <c>-veyraTrafficHeightTest</c>); the surface offset from the polyline.</summary>
+        public float GroundOffset => ground.Offset;
+        public Collider GroundCollider => ground.Last;
 
         /// <summary>P5: the body is dynamic and driven by a velocity-tracking servo along its lane (inside the bubble around a driven car), so a hit has mass on both sides.</summary>
         public bool Dynamic => dynamic;
@@ -81,10 +87,11 @@ namespace VeyraCity.AI
             if (!rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
             rb.isKinematic = true;
             dynamic = false;
-            groundProbeTimer = 0f; groundOffset = 0f;
+            ground.Reset();
             if (rolling == null) rolling = GetComponent<RollingBody>();
             if (rolling != null) { rolling.Brake = 0f; rolling.Steer = 0f; }
-            Place(out var pos, out var rot);
+            hasPos = false;
+            Place(0f, out var pos, out var rot);
             rb.position = pos;
             rb.rotation = rot;
             transform.SetPositionAndRotation(pos, rot);
@@ -109,15 +116,40 @@ namespace VeyraCity.AI
             for (int i = 0; i < paintRenderers.Length; i++) paintRenderers[i].SetPropertyBlock(mpb, paintSlots[i]);
         }
 
-        void Place(out Vector3 pos, out Quaternion rot)
+        /// <summary>The lane point at s, standing on the surface under it (<see cref="GroundFollower"/>), pitched along the way it moves.</summary>
+        void Place(float dt, out Vector3 pos, out Quaternion rot)
         {
             var path = road.Path;
             var p = path.PositionAt(s);
             var t = path.TangentAt(s) * dir;
             var right = new Vector3(t.z, 0f, -t.x).normalized;
-            pos = p + right * Lane + Vector3.up * (0.02f + groundOffset);
-            Forward = new Vector3(t.x, t.y, t.z).normalized;
+            pos = p + right * Lane;
+            pos.y = ground.Height(pos, p.y, dt, road.Data.id);
+            Forward = Pitched(t, pos);
             rot = Quaternion.LookRotation(Forward, Vector3.up);
+        }
+
+        bool hasPos;
+
+        /// <summary>
+        /// Travel direction along <paramref name="dirAlong"/> (its horizontal part), climbing as the car's own height changed since its last
+        /// position (the surface, not the raw polyline, sets the pitch on an eased ramp); the polyline's slope after a jump or at a start.
+        /// </summary>
+        Vector3 Pitched(Vector3 dirAlong, Vector3 pos)
+        {
+            var flat = new Vector3(dirAlong.x, 0f, dirAlong.z);
+            float h = flat.magnitude;
+            if (h < 1e-4f) return Forward;
+            flat /= h;
+            float slope = dirAlong.y / h;
+            if (hasPos)
+            {
+                Vector3 d = pos - Pos;
+                float moved = new Vector2(d.x, d.z).magnitude;
+                if (moved > 0.02f && moved < 3f) slope = d.y / moved;
+            }
+            hasPos = true;
+            return new Vector3(flat.x, slope, flat.z).normalized;
         }
 
         public void Step(float dt, List<TrafficCar> all, VehicleController player)
@@ -179,7 +211,6 @@ namespace VeyraCity.AI
             }
             Braking = desired < speed - 0.4f || speed < 0.5f;
             if (dynamic) { StepDynamic(dt, desired); return; }
-            ProbeGround(dt);
             speed = Mathf.MoveTowards(speed, desired, (desired < speed ? 7f : 2.5f) * dt);
             if (turning) { StepTurn(dt); return; }
             s += speed * dt * dir;
@@ -192,7 +223,7 @@ namespace VeyraCity.AI
                 return;
             }
             s = path.Wrap(s);
-            Place(out var pos, out var rot);
+            Place(dt, out var pos, out var rot);
             rb.MovePosition(pos);
             Pos = pos;
             rb.MoveRotation(Quaternion.Slerp(rb.rotation, rot, 0.5f));
@@ -220,6 +251,7 @@ namespace VeyraCity.AI
         bool BeginTurn()
         {
             if (!planned && !PlanTurn()) return false;
+            turnRef0 = road.Path.PositionAt(Mathf.Clamp(s, 0f, road.Path.Length)).y;   // the reference Place used last: no pop
             LayCurve(transform.position);
             turnSpeed = CurveSpeed();
             planned = false;
@@ -314,12 +346,29 @@ namespace VeyraCity.AI
                 }
             }
             if (pick < 0) return false;
-            nextRoad = WorldData.Roads[pick];
+            PlanOnto(WorldData.Roads[pick], pick, pickDir, pickS, d0, pickD);
+            return true;
+        }
+
+        /// <summary>QA / tests (T1): plan the junction curve at this road's end onto <paramref name="next"/> at <paramref name="atS"/>.</summary>
+        public void QaPlanTurn(RoadPath next, float atS, int nextDirection)
+        {
+            var path = road.Path;
+            Vector3 d0 = path.TangentAt(dir > 0 ? path.Length - 2f : 2f) * dir, d1 = next.Path.TangentAt(atS) * nextDirection;
+            d0.y = 0f; d1.y = 0f;
+            PlanOnto(next, IndexOf(next), nextDirection, atS, d0.normalized, d1.normalized);
+        }
+
+        void PlanOnto(RoadPath next, int pick, int pickDir, float pickS, Vector3 d0, Vector3 pickD)
+        {
+            var path = road.Path;
+            nextRoad = next;
             nextRoadIndex = pick;
             nextDir = pickDir;
             nextS = pickS;
             var right1 = new Vector3(pickD.z, 0f, -pickD.x);
             tP3 = nextRoad.Path.PositionAt(nextS) + right1 * offset + Vector3.up * 0.02f;
+            turnRef3 = nextRoad.Path.PositionAt(nextS).y;
             planD0 = d0;
             planD1 = pickD;
             float sharp = 1f - Mathf.Clamp01(Vector3.Dot(d0, pickD));   // 0 straight on, 1 right angle
@@ -329,7 +378,6 @@ namespace VeyraCity.AI
             LayCurve(LanePoint(path, dir > 0 ? path.Length - lead : lead, dir) + Vector3.up * 0.02f);
             turnSpeed = CurveSpeed();
             planned = true;
-            return true;
         }
 
         void StepTurn(float dt)
@@ -338,14 +386,17 @@ namespace VeyraCity.AI
             if (tU >= 1f)
             {
                 EndTurn();
-                Place(out var pos, out var rot);
+                Place(dt, out var pos, out var rot);
                 rb.MovePosition(pos);
                 Pos = pos;
                 rb.MoveRotation(rot);
                 return;
             }
             Bezier(tU, out var p, out var tan);
-            if (tan.sqrMagnitude > 1e-4f) Forward = tan.normalized;
+            // T1: on the surface under the curve, like Place (the Bezier's own height ran from the car's start to the next lane + 2 cm)
+            float sm = tU * tU * (3f - 2f * tU);
+            p.y = ground.Height(p, Mathf.Lerp(turnRef0, turnRef3, sm), dt, road.Data.id, nextRoad != null ? nextRoad.Data.id : null);
+            if (tan.sqrMagnitude > 1e-4f) Forward = Pitched(tan, p);
             rb.MovePosition(p);
             Pos = p;
             rb.MoveRotation(Quaternion.Slerp(rb.rotation, Quaternion.LookRotation(Forward, Vector3.up), 0.5f));
@@ -433,6 +484,9 @@ namespace VeyraCity.AI
                 tU = 0f;
             }
             else s = road.Path.Project(rb.position, ref projHint, 0);
+            if (turning) turnRef0 = rb.position.y;   // the rest of the curve starts where the car stands
+            ground.Reset();   // T1: the next step snaps to the surface the car already stands on
+            hasPos = false;
             rb.linearVelocity = Vector3.zero;
             rb.angularVelocity = Vector3.zero;
             rb.isKinematic = true;
@@ -552,20 +606,6 @@ namespace VeyraCity.AI
                     turning ? " on a junction curve" : "", lateralError, laneErr, spin, speed, rolling != null ? rolling.Steer : 0f,
                     turning ? string.Format(System.Globalization.CultureInfo.InvariantCulture, ", curve u {0:0.00}, tightest bend {1:0.0} m", tU, TightestRadius()) : "",
                     TimeSinceContact > 1f ? "" : " (after a contact)"));
-            }
-        }
-
-        /// <summary>P5: a kinematic car stands on the drive surface, not on the lane polyline's height + 2 cm: a probe every 0.3 s keeps the offset.</summary>
-        void ProbeGround(float dt)
-        {
-            groundProbeTimer -= dt;
-            if (groundProbeTimer > 0f) return;
-            groundProbeTimer = 0.3f;
-            Vector3 p = Pos;
-            if (Physics.Raycast(p + Vector3.up * 2.5f, Vector3.down, out var hit, 6f, VeyraCity.Core.VeyraLayers.WorldMask, QueryTriggerInteraction.Ignore))
-            {
-                float off = hit.point.y - (p.y - 0.02f - groundOffset);
-                if (Mathf.Abs(off) < 1.5f) groundOffset = Mathf.Lerp(groundOffset, groundOffset + off, 0.7f);
             }
         }
 

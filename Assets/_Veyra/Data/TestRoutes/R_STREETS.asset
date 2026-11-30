@@ -1,0 +1,52 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4de4f16ad9d16094293547b87fa1a2a2, type: 3}
+  m_Name: R_STREETS
+  m_EditorClassIdentifier: VeyraCity.Testing::VeyraCity.Testing.VeyraTestRoute
+  Description: 'D1 streets, the A1 Crown Bridge approach and D5''s grid at 50-60 km/h, noon: traffic heights and street life (T1 / T1b).'
+  DefaultTimeOfDay: 12
+  Segments:
+  - roadId: A22
+    sStart_m: 0
+    sEnd_m: 860
+    targetSpeed_kmh: 50
+    note: D1 collector
+  - roadId: D1-X4000-0
+    sStart_m: 100
+    sEnd_m: 1500
+    targetSpeed_kmh: 50
+    note: D1 grid street
+  - roadId: D1-Y2600-0
+    sStart_m: 1500
+    sEnd_m: 100
+    targetSpeed_kmh: 50
+    note: D1 grid street, the other way
+  - roadId: A1
+    sStart_m: 1300
+    sEnd_m: 2075
+    targetSpeed_kmh: 60
+    note: Crown Avenue over the Crown Bridge approach (BUG-190)
+  - roadId: D5-X1600-0
+    sStart_m: 100
+    sEnd_m: 1700
+    targetSpeed_kmh: 50
+    note: D5 grid street
+  - roadId: D5-Y2150-0
+    sStart_m: 1900
+    sEnd_m: 300
+    targetSpeed_kmh: 50
+    note: D5 grid street, the other way
+  - roadId: A3
+    sStart_m: 100
+    sEnd_m: 1800
+    targetSpeed_kmh: 60
+    note: D5 arterial

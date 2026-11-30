@@ -1077,6 +1077,16 @@ namespace VeyraCity.Gameplay
                 // route validation without street life in the lanes (the autopilot does not avoid other cars)
                 if (args[i] == "-veyraNoParked") { var pc = GetComponentInChildren<ParkedCars>(); if (pc != null) pc.Active = false; }
                 if (args[i] == "-veyraNoTraffic") noTraffic = true;
+                if (args[i] == "-veyraStreetLifeLegacy") { legacyStreetLife = true; ApplyStreetLife(save.Settings.TrafficDensity, save.Settings.ParkedCars); Debug.Log("[Veyra] street life: the pre-T1b values (-veyraStreetLifeLegacy)"); }
+                // T1 / T1b: traffic heights at every distance, promotions, crashes and the street-life counts (TrafficHeightMonitor)
+                if (args[i] == "-veyraTrafficHeightTest" && i + 1 < args.Length)
+                {
+                    var mon = gameObject.AddComponent<TrafficHeightMonitor>();
+                    mon.Dir = System.IO.Path.GetFullPath(args[i + 1]);
+                    mon.Traffic = traffic;
+                    mon.Parked = GetComponentInChildren<ParkedCars>();
+                    mon.Player = () => player;
+                }
                 // BUG-170 check (D2): run physics at another rate (50 / 100 / 120 Hz) to test the 0.04 s catch-up cap
                 if (args[i] == "-veyraFixedHz" && i + 1 < args.Length && float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hz) && hz >= 30f && hz <= 240f)
                 { Time.fixedDeltaTime = 1f / hz; Debug.Log($"[Veyra] fixed timestep {Time.fixedDeltaTime * 1000f:0.0} ms ({hz:0} Hz), catch-up cap {Time.maximumDeltaTime * 1000f:0} ms"); }
@@ -1127,6 +1137,15 @@ namespace VeyraCity.Gameplay
                 skipFrames = 2;
             }
             while (player == null || playerCombat == null || Current != State.FreeRoam) yield return null;
+            // T1b: its own street life, so its targets do not move with the Settings defaults
+            var sl = db != null ? db.StreetLife : null;
+            if (sl != null)
+            {
+                traffic.Density = sl.CombatTestTrafficDensity;
+                var pc = GetComponentInChildren<ParkedCars>();
+                if (pc != null) pc.SetLevel(sl.CombatTestParkedOccupancy, sl.CombatTestParkedMax);
+                Debug.Log($"[CombatTest] street life: traffic density {sl.CombatTestTrafficDensity:0.00} of {traffic.MaxCars} cars, parked occupancy {sl.CombatTestParkedOccupancy:0.00} (max {sl.CombatTestParkedMax}) - StreetLifeProfile v{sl.TuningVersion}");
+            }
             yield return new WaitForSecondsRealtime(8f);   // cells, traffic and walkers settle around the car
             var peds = GetComponentInChildren<Pedestrians>();
             int down0 = peds != null ? peds.KnockedDown : 0, alarms0 = peds != null ? peds.AlarmsRaised : 0;
@@ -1273,8 +1292,36 @@ namespace VeyraCity.Gameplay
             if (environment != null) environment.StreetLightCount = q <= 0 ? 12 : q == 1 ? 20 : 28;
             if (chaseCamera != null) chaseCamera.SpeedEffectsIntensity = st.CameraEffects;
             hud.Metric = st.Metric;
-            traffic.Density = new[] { 0f, 0.45f, 0.8f, 1.2f }[Mathf.Clamp(st.TrafficDensity, 0, 3)];
+            ApplyStreetLife(st.TrafficDensity, st.ParkedCars);
             if (playerDriver != null) playerDriver.Preset = st.AssistLevel == 0 ? db.Casual : db.Advanced;
+        }
+
+        /// <summary>
+        /// T1b: moving traffic and parked cars for the Settings levels, from the StreetLifeProfile (the pre-T1b code values when the
+        /// database has none). Saved levels keep their index; the values behind them changed.
+        /// </summary>
+        bool legacyStreetLife;
+
+        void ApplyStreetLife(int trafficLevel, int parkedLevel)
+        {
+            var sl = db != null && !legacyStreetLife ? db.StreetLife : null;
+            var parked = GetComponentInChildren<ParkedCars>();
+            if (sl == null)
+            {
+                // the pre-T1b values (no profile, or -veyraStreetLifeLegacy: the T1b baseline measured on the same build)
+                traffic.MaxCars = 64;
+                traffic.Density = new[] { 0f, 0.45f, 0.8f, 1.2f }[Mathf.Clamp(trafficLevel, 0, 3)];
+                traffic.OwnRoadShare = 0.5f;
+                traffic.MinSpacing = traffic.OwnRoadSpacing = 22f;
+                if (parked != null) parked.SetLevel(0.42f, 70);
+                return;
+            }
+            traffic.MaxCars = sl.TrafficMaxCars;
+            traffic.Density = sl.Traffic(trafficLevel);
+            traffic.OwnRoadShare = sl.OwnRoadShare;
+            traffic.MinSpacing = sl.MinSpacing;
+            traffic.OwnRoadSpacing = sl.OwnRoadSpacing;
+            if (parked != null) parked.SetLevel(sl.Parked(parkedLevel), sl.ParkedMax(parkedLevel));
         }
 
         // ------------------------------------------------------------------ player car
@@ -2408,6 +2455,7 @@ namespace VeyraCity.Gameplay
             Add("Units", st.Metric ? "km/h" : "mph", d => { st.Metric = !st.Metric; refresh(); }, "Speed units.");
             Add("Camera effects", $"{Mathf.RoundToInt(st.CameraEffects * 100)}%", d => { st.CameraEffects = Mathf.Clamp01(st.CameraEffects + d * 0.25f); refresh(); }, "Speed field-of-view widening and shake (comfort setting).");
             Add("Traffic", traf[st.TrafficDensity], d => { st.TrafficDensity = Mathf.Clamp(st.TrafficDensity + d, 0, 3); refresh(); }, "Ambient traffic density in free roam.");
+            Add("Parked cars", traf[Mathf.Clamp(st.ParkedCars, 0, 3)], d => { st.ParkedCars = Mathf.Clamp(st.ParkedCars + d, 0, 3); refresh(); }, "Cars parked along the kerbs in free roam.");
             Add("AI difficulty", diff[st.Difficulty], d => { st.Difficulty = Mathf.Clamp(st.Difficulty + d, 0, 2); refresh(); }, "AI skill: Easy 0.88, Normal 0.94, Hard 0.99 of the racing line limit.");
             Add("Free roam time", tod[st.TimeOfDay], d => { st.TimeOfDay = (st.TimeOfDay + d + 4) % 4; refresh(); }, "Dynamic runs a 24-minute day; or lock the time.");
             items.Add(new MenuEntry("Back", back));

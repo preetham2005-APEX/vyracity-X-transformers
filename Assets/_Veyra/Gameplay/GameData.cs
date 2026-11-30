@@ -61,6 +61,8 @@ namespace VeyraCity.Gameplay
         public bool Metric = true;
         public float CameraEffects = 1f;
         public int TrafficDensity = 2;
+        /// <summary>T1b: parked cars, Off / Low / Medium / High (StreetLifeProfile); an old save without it gets Medium.</summary>
+        public int ParkedCars = 2;
         public int Difficulty = 1;
         public int TimeOfDay = 0; // 0 dynamic, 1 night, 2 golden, 3 day
         public int CameraMode = 0; // CAM-Q: ChaseCamera.Mode (0 chase, 1 close chase, 2 bonnet), kept between sessions

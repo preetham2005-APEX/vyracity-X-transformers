@@ -1,6 +1,7 @@
 # HANDOFF — where the car-combat programme stands
 
-Read this first in a new session, then `Docs/BRIEF_SESSION2.md` (the session-2 brief) and `Docs/PROJECT_STATUS.md`.
+Read this first in a new session, then `Docs/BRIEF_SESSION2B.md` (the current brief: cards T1-T7), `Docs/BRIEF_SESSION2.md` (section 0,
+the session rules) and `Docs/PROJECT_STATUS.md`.
 Session-2 order: S0 (close P5) → S1 (route checks judge the road) → S2 (A1 ramp, C1 wall) → S3 (combat core CB12, CB11, CB13,
 CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audit, width proposal).
 
@@ -34,14 +35,21 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
 
 - **RD3 road-width pilot, D1 Crown Downtown, committed** (2026-11-30; PROJECT_STATUS row "RD3"). Evidence `Logs/RD3/`,
   `Screenshots/2026-11-30_RD3/`. 23 roads (5 AR, 18 CO), 36.3 km widened: AR 20→22, CO 11→13.5 m; bridges, the parts outside D1
-  and 5 short junction-side stretches keep today's width with 20 m tapers. **Waiting for the user's review before any rollout.**
+  and 5 short junction-side stretches keep today's width with 20 m tapers. **Approved by the user** (session 2B): no centre turn lane
+  on arterials; rollout D5 next, then the rest.
+
+- **Session 2B, T1 + T1b + T2 committed** (2026-11-30; PROJECT_STATUS rows "T1", "T1b", "T2"). T1: floating / sinking traffic (BUG-191)
+  fixed with `AI/GroundFollower.cs`, tipped cars rest on `AI/TippedHull.cs`; BUG-190 re-diagnosed (a 4.3 m embankment across
+  D1-Y3200-0 at A1, for T3). T1b: `StreetLifeProfile` halves traffic and parked cars at the default; "Parked cars" setting. T2: the
+  "flaky" PlayMode run never started; scripts wait for the last Unity to close (5/5 passes). Evidence `Logs/T1/`, `Logs/T1b/`, `Logs/T2/`.
 
 ## Next
-- **The user reviews the D1 pilot** (`Screenshots/2026-11-30_RD3/`: `review_before_after.png`, `a22_before_after.png`,
-  `before|after/sheet_drive_*.png`, `after/taper_sheet.png`). Decisions for the rollout: (1) AR's centre turn lane is not modelled:
-  the 2 m goes to the kerb lanes (lanes stay 2 × 3.4 m from the centre line); adding it moves AR traffic 1.7 m outward; (2) the
-  rollout order of districts.
-- **Rollout, after the user's OK:** in `Resources/World/RoadWidthProfile.asset` empty `Districts` (or add the next district) and bump
+- **T3 (session 2B brief): grade-continuous junction blends** in `DriveSurface.Height` (BUG-187 crest on A1 s 2041-2066, BUG-052 sag on H2
+  s 0-40, the 37 road-end samples RD3 left), plus BUG-190's D1-Y3200-0 / A1 embankment (s 786-816: the side street meets A1's eased
+  approach 4.3 m lower; ramp the side street up within grade limits, or make it an underpass: decide in T3 with evidence). Note for the
+  99.5 % target: Validate Drivable's "off profile" compares with each road's own eased profile, so every intended junction blend counts
+  against it; report both that and a check against the designed surface (with blends). Then T4 (D5 rollout), T5, T6, T7.
+- **Rollout (T4):** in `Resources/World/RoadWidthProfile.asset` empty `Districts` (or add the next district) and bump
   `Version`; then `Logs\RD3\run.ps1 -Stage derive`, `-Stage chain`, `-Stage check`, and `Logs\RD3\game.ps1 -Stage tests`, `build`,
   `routes`, `after` (copy the scripts to `Logs/RD4/` and change the folders). The scope (`-veyraRoadScope`) follows the widened
   roads by itself. Expected keeps: H2/H3/H4 structures and walls, the D5 grid where buildings stand within 4 m of a 13.5 m kerb.
@@ -70,6 +78,11 @@ What is left for "all three routes pass their driving rules":
   `-veyraCombatTest 60 <shotdir>`, `-veyraIterShots <dir> -veyraIterAB bubble`; add `-veyraQaDir <dir>`.
 - Route: `Tools\run_autotest.cmd R_SMOKE 0 DevMono -veyraMute -veyraPhysicsLog`, then `Tools\verify_run.ps1` (write its output with
   `Out-File -Encoding utf8`; a plain `>` writes UTF-16 that grep cannot read).
+- Traffic heights + street-life counts (T1 / T1b): `powershell -ExecutionPolicy Bypass -File Logs\T1\run.ps1 -Stage streets -Out <dir>
+  [-Extra '-veyraStreetLifeLegacy']` (R_STREETS, about 10 min; `<dir>\streets\height\summary.txt`); `-Stage smoke` (BUG-190 repro),
+  `-Stage regress` (harness + the three routes), `-Stage editmode|playmode|build|routes`. Its `Guard` waits for any closing Unity.
+  `Editor/SurfaceProbe.cs` (`-veyraProbe road:s0:s1`) lists what stands above a road's drive surface. When editing files from the Bash
+  tool, its `\\` arrives as `\`: use the Edit tool for PowerShell paths.
 - Road widths (RD3): `powershell -ExecutionPolicy Bypass -File Logs\RD3\run.ps1 -Stage derive|chain|check` (audit + `road_widths.json`;
   the scoped rebuild chain, saves the scene; audit + Validate Drivable), then `Logs\RD3\game.ps1 -Stage before|tests|build|routes|after`.
   Run the chain only with `-veyraRoadScope` (the script does): a city-wide re-run of the shoulders drifts (each run follows terrain

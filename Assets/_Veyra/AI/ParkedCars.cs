@@ -42,6 +42,8 @@ namespace VeyraCity.AI
         public float SlotGrade(int i) => slots[i].Grade;
         readonly Dictionary<long, List<int>> grid = new Dictionary<long, List<int>>();
         readonly Dictionary<int, GameObject> live = new Dictionary<int, GameObject>();
+        /// <summary>The parked cars spawned now (QA: T1b street-life counts).</summary>
+        public IEnumerable<GameObject> Live => live.Values;
         readonly Dictionary<int, Stack<GameObject>> pools = new Dictionary<int, Stack<GameObject>>();
         const float Cell = 100f;
         bool built;
@@ -51,6 +53,22 @@ namespace VeyraCity.AI
         float timer;
 
         static long Key(int x, int z) => ((long)x << 32) ^ (uint)z;
+
+        /// <summary>
+        /// T1b: the street-life level (StreetLifeProfile). Occupancy is drawn when the slot table is built, so a new occupancy rebuilds
+        /// it (a lower one keeps a subset of the same slots: each draw is seeded per slot).
+        /// </summary>
+        public void SetLevel(float occupancy, int maxCars)
+        {
+            MaxCars = maxCars;
+            if (Mathf.Approximately(occupancy, Occupancy)) return;
+            Occupancy = occupancy;
+            if (live.Count > 0) ClearAll();
+            slots.Clear();
+            grid.Clear();
+            built = false;
+            buildJob = null;
+        }
 
         /// <summary>
         /// Builds the kerbside slot table a few positions at a time (BUG-170). The whole-city build cost 167 ms on
@@ -240,6 +258,7 @@ namespace VeyraCity.AI
                 if (go.GetComponentInChildren<Collider>() == null) { var box = go.AddComponent<BoxCollider>(); box.size = new Vector3(1.8f, 1.4f, 4.4f); box.center = new Vector3(0f, 0.9f, 0f); }   // P5: sits on its wheels
                 foreach (var col in go.GetComponentsInChildren<Collider>(true)) col.gameObject.layer = VeyraCity.Core.VeyraLayers.Vehicle;   // P1: wheels see the road, not this car
                 if (go.GetComponent<RollingBody>() == null) go.AddComponent<RollingBody>().Brake = 1f;   // P5: wheels and a parking brake for when it is dynamic
+                if (go.GetComponent<TippedHull>() == null) go.AddComponent<TippedHull>();                  // T1: something to lie on when it rolls over
                 var rb = go.GetComponent<Rigidbody>();
                 if (rb == null) rb = go.AddComponent<Rigidbody>();
                 rb.mass = 1350f;

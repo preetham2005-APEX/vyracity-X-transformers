@@ -44,6 +44,8 @@ namespace VeyraCity.Gameplay
         public VehicleBodySettings BodySettings;
         [Tooltip("CB11: vehicle health, damage and destruction (null = VehicleDurabilityProfile code defaults)")]
         public VehicleDurabilityProfile Durability;
+        [Tooltip("T1b: traffic and parked cars per Settings level (null = the pre-T1b code values)")]
+        public VeyraCity.World.StreetLifeProfile StreetLife;
 
         public CarEntry Car(string id)
         {

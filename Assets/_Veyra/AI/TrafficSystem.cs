@@ -18,6 +18,9 @@ namespace VeyraCity.AI
         [Range(0f, 2f)] public float Density = 1f;
         [Tooltip("Spawns closer than 220 m are only allowed outside the camera view (see TrySpawn)")]
         public float SpawnMin = 55f, SpawnMax = 300f, DespawnDistance = 380f;
+        [Tooltip("T1b: share of spawn attempts on the player's own road; no spawn closer than MinSpacing (OwnRoadSpacing on that road) to another car")]
+        [Range(0f, 1f)] public float OwnRoadShare = 0.5f;
+        public float MinSpacing = 22f, OwnRoadSpacing = 22f;
         public GameObject[] CarPrefabs = Array.Empty<GameObject>();
         public VehicleController PlayerCar;
         public NitroSystem PlayerNitro;
@@ -185,13 +188,14 @@ namespace VeyraCity.AI
 
         void TrySpawn(Vector3 focus)
         {
-            // Iteration 2: half the attempts go onto the player's own road, ahead or behind, so the street you are
-            // driving on has traffic (GTA keeps the player's road populated; uniform spawning spread cars over side streets).
+            // Iteration 2: some attempts (OwnRoadShare; half before T1b) go onto the player's own road, ahead or behind, so the street
+            // you are driving on has traffic (uniform spawning spread cars over side streets); T1b: fewer, and further apart there
             bool onOwnRoad = WorldData.NearestRoad(focus, 30f, out var own);
             for (int attempt = 0; attempt < 6; attempt++)
             {
                 Vector3 probe;
-                if (onOwnRoad && attempt % 2 == 0)
+                bool ownAttempt = onOwnRoad && UnityEngine.Random.value < OwnRoadShare;
+                if (ownAttempt)
                 {
                     float ds = UnityEngine.Random.Range(90f, 260f) * (UnityEngine.Random.value < 0.6f ? 1f : -1f);
                     probe = own.RoadPath.Path.PositionAt(own.S + ds);
@@ -215,8 +219,9 @@ namespace VeyraCity.AI
                     if (vp.z > 0f && vp.x > -0.1f && vp.x < 1.1f && vp.y > -0.1f && vp.y < 1.1f && vp.z < 140f) continue;
                 }
                 bool crowded = false;
+                float spacing = ownAttempt || (onOwnRoad && hit.Road == own.Road) ? OwnRoadSpacing : MinSpacing;
                 foreach (var c in cars)
-                    if ((c.transform.position - hit.Point).sqrMagnitude < 22f * 22f) { crowded = true; break; }
+                    if ((c.transform.position - hit.Point).sqrMagnitude < spacing * spacing) { crowded = true; break; }
                 if (crowded) continue;
 
                 int dir = UnityEngine.Random.value < 0.5f ? 1 : -1;
@@ -260,6 +265,7 @@ namespace VeyraCity.AI
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             VehicleBodySettings.Active.ApplySolver(rb);   // P3: slow depenetration, more solver iterations
             if (go.GetComponent<RollingBody>() == null) go.AddComponent<RollingBody>();   // P5: wheels for when it is dynamic or crashed
+            if (go.GetComponent<TippedHull>() == null) go.AddComponent<TippedHull>();     // T1: something to lie on when it rolls over
             var tc = go.GetComponent<TrafficCar>();
             if (tc == null) tc = go.AddComponent<TrafficCar>();
             tc.Id = ++nextId;
