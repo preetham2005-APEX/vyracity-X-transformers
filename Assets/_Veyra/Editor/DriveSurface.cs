@@ -124,7 +124,7 @@ namespace VeyraCity.EditorTools
             var roads = WorldData.Roads;
             int n = roads.Count;
             order = Enumerable.Range(0, n).Where(r => roads[r].Data.cls != "RW")
-                .OrderByDescending(r => WorldData.Rank(roads[r])).ThenByDescending(r => roads[r].Data.width).ThenBy(r => r).ToArray();
+                .OrderByDescending(r => WorldData.Rank(roads[r])).ThenByDescending(r => roads[r].DesignWidth).ThenBy(r => r).ToArray();   // RD3: design width, so widening changes no precedence
             position = Enumerable.Repeat(int.MaxValue, n).ToArray();
             for (int i = 0; i < order.Length; i++) position[order[i]] = i;
             centre = new float[n][];
@@ -166,7 +166,7 @@ namespace VeyraCity.EditorTools
                     {
                         float s = Mathf.Min(k * Step, path.Length);
                         var c = path.PositionAt(s);
-                        if (Nearest(q, c, hints, out float sq, out float dist) && dist <= WorldData.Roads[q].HalfWidth)
+                        if (Nearest(q, c, hints, out float sq, out float dist) && dist <= WorldData.Roads[q].HalfWidthAt(sq))
                         {
                             float off = Centre(q, sq) - Own(r, s);
                             if (Mathf.Abs(off) < BlendMax) { j.Inside[k] = true; j.Offset[k] = off; }
@@ -219,9 +219,10 @@ namespace VeyraCity.EditorTools
                         if (tan.sqrMagnitude < 1e-6f) tan = Vector3.forward;
                         tan.Normalize();
                         var right = new Vector3(tan.z, 0f, -tan.x);
+                        float w = road.WidthAt(s);   // RD3: narrower on kept stretches; the column count is the widest's
                         for (int j = 0; j < cols; j++)
                         {
-                            float lat = -road.HalfWidth + road.Data.width * j / (cols - 1);
+                            float lat = -0.5f * w + w * j / (cols - 1);
                             var p = c + right * lat;
                             p.y = Height(r, s, p, hints);
                             v.Add(p);
@@ -314,7 +315,7 @@ namespace VeyraCity.EditorTools
             foreach (int q in winners[r])
             {
                 if (!Nearest(q, p, hints, out float sq, out float dist)) continue;
-                float outside = Mathf.Max(0f, dist - WorldData.Roads[q].HalfWidth);
+                float outside = Mathf.Max(0f, dist - WorldData.Roads[q].HalfWidthAt(sq));
                 if (outside >= SeamMargin) continue;
                 float tq = Centre(q, sq);
                 float wd = 1f - Mathf.Clamp01(Mathf.Abs(tq - ramp) - 1f);
@@ -378,9 +379,10 @@ namespace VeyraCity.EditorTools
         {
             var hits = new List<WorldData.RoadHit>();
             int touched = 0, disabled = 0; long removed = 0, kept = 0;
+            var shoulders = world.Find("Shoulders");   // RD3: rebuilt from the drive surface after it, starting at its edge: never clipped
             foreach (var mc in world.GetComponentsInChildren<MeshCollider>(true))
             {
-                if (mc.transform.IsChildOf(dsRoot) || mc.convex || mc.sharedMesh == null) continue;
+                if (mc.transform.IsChildOf(dsRoot) || (shoulders != null && mc.transform.IsChildOf(shoulders)) || mc.convex || mc.sharedMesh == null) continue;
                 bool road = mc.name.StartsWith("Collider_") || mc.GetComponentInParent<VehicleSurface>() != null;
                 if (!road) continue;
                 var src = mc.sharedMesh;
@@ -462,10 +464,11 @@ namespace VeyraCity.EditorTools
             foreach (int r in order)
             {
                 var road = WorldData.Roads[r];
-                float reach = road.HalfWidth + 2.5f;
                 var path = road.Path;
                 for (float s = 0f; s <= path.Length; s += Step)
                 {
+                    if (!RoadWidthDeriver.InScope(r, s)) continue;   // RD3 pilot: only where the widening reaches
+                    float reach = road.HalfWidthAt(s) + 2.5f;
                     var c = path.PositionAt(s);
                     float surf = Centre(r, s);
                     int si = path.SegmentAt(s);

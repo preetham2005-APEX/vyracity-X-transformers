@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c2da9f1dd2ab4dc18aa043e9791f9963, type: 3}
+  m_Name: RoadWidthProfile
+  m_EditorClassIdentifier: VeyraCity.World::VeyraCity.World.RoadWidthProfile
+  Version: 1
+  Widths:
+  - Class: HW
+    Width: 22
+  - Class: AR
+    Width: 22
+  - Class: CO
+    Width: 13.5
+  - Class: MT
+    Width: 9.5
+  - Class: RU
+    Width: 9
+  - Class: GR
+    Width: 7
+  Districts:
+  - D1
+  TaperM: 20
+  MinRunM: 60
+  Derived: {fileID: 4900000, guid: 780013a0761cd94488e4db10353e860c, type: 3}

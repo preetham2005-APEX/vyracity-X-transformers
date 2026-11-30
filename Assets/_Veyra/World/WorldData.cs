@@ -155,18 +155,56 @@ namespace VeyraCity.World
     {
         public RoadJson Data;
         public PolylinePath Path;
+        /// <summary>roads.json's width. <c>Data.width</c> is the width in force: the RD3 derived width on a widened road
+        /// (<see cref="RoadWidthProfile"/>), so every consumer of <c>Data.width</c> / <see cref="HalfWidth"/> follows it.</summary>
+        public float DesignWidth;
+        float[] keep;
+        float taper;
+        /// <summary>The widest carriageway; on a widened road the kept stretches (bridges, buildings in the way) are narrower: use <see cref="HalfWidthAt"/>.</summary>
         public float HalfWidth => Data.width * 0.5f;
+        public bool Widened => keep != null;
         public bool Divided => Data.cls == "MW" || Data.cls == "EX";
+
+        /// <summary>RD3: applies a derived width; <paramref name="keepSpans"/> are [s0, s1] pairs at <see cref="DesignWidth"/>.</summary>
+        public void Widen(float width, float[] keepSpans, float taperM)
+        {
+            Data.width = width;
+            keep = keepSpans ?? Array.Empty<float>();
+            taper = Mathf.Max(1f, taperM);
+        }
+
+        /// <summary>Carriageway width at station s: the derived width, today's width on a kept stretch, smoothstep between
+        /// over the taper outside it. shortcut: no taper across the s = 0 seam of a closed road (none is widened in the D1 pilot).</summary>
+        public float WidthAt(float s)
+        {
+            if (keep == null) return Data.width;
+            float w = Data.width;
+            for (int i = 0; i + 1 < keep.Length; i += 2)
+            {
+                float d = s < keep[i] ? keep[i] - s : s > keep[i + 1] ? s - keep[i + 1] : 0f;
+                if (d >= taper) continue;
+                float u = d / taper;
+                w = Mathf.Min(w, Mathf.Lerp(DesignWidth, Data.width, u * u * (3f - 2f * u)));
+            }
+            return w;
+        }
+
+        public float HalfWidthAt(float s) => WidthAt(s) * 0.5f;
         /// <summary>
         /// Lateral offset (m, to the right of travel) of the centre of lane <paramref name="lane"/> for one direction of travel; lane 0 is the
         /// one next to the centre line (or median). The one place the lane layout lives: traffic, respawns and race grids use it, so a
         /// wider road (RD2/RD3) changes it here.
         /// </summary>
-        public float LaneOffset(int lane)
+        public float LaneOffset(int lane) => Divided ? 1.2f + (lane + 0.5f) * LaneWidth : (lane + 0.5f) * LaneWidth;
+
+        /// <summary>Lane width of <see cref="LaneOffset"/>'s layout (m); RD3's road markings paint the same lanes.</summary>
+        public float LaneWidth
         {
-            int lanes = Mathf.Max(1, Data.lanes);
-            if (Divided) return 1.2f + (lane + 0.5f) * ((Data.width * 0.5f - 1.2f) / lanes);
-            return (lane + 0.5f) * Mathf.Min(3.4f, Data.width / (2f * lanes));
+            get
+            {
+                int lanes = Mathf.Max(1, Data.lanes);
+                return Divided ? (Data.width * 0.5f - 1.2f) / lanes : Mathf.Min(3.4f, Data.width / (2f * lanes));
+            }
         }
         public StructureKind StructureAt(int index) => Data.structure != null && index < Data.structure.Length ? (StructureKind)Data.structure[index] : StructureKind.None;
     }
@@ -202,7 +240,8 @@ namespace VeyraCity.World
             locations = new List<LocationJson>();
             var rf = Load<RoadsFile>("World/roads");
             if (rf?.roads != null)
-                foreach (var r in rf.roads) roads.Add(new RoadPath { Data = r, Path = PolylinePath.FromFlat(r.points, r.closed) });
+                foreach (var r in rf.roads) roads.Add(new RoadPath { Data = r, Path = PolylinePath.FromFlat(r.points, r.closed), DesignWidth = r.width });
+            ApplyWidths();
             var tf = Load<RoutesFile>("World/routes");
             if (tf?.routes != null)
                 foreach (var r in tf.routes) routes.Add(new RoutePath { Data = r, Path = PolylinePath.FromFlat(r.points, r.circuit) });
@@ -210,6 +249,31 @@ namespace VeyraCity.World
             if (lf?.locations != null) locations.AddRange(lf.locations);
             districts = Load<DistrictsFile>("World/districts") ?? new DistrictsFile();
             BuildGrid();
+        }
+
+        /// <summary>Editor tools: forget the loaded data (after road_widths.json was rewritten).</summary>
+        public static void Reload() => roads = null;
+
+        /// <summary>RD3: the derived road widths (Data/Derived/road_widths.json through Resources/World/RoadWidthProfile); roads.json is untouched.</summary>
+        static void ApplyWidths()
+        {
+            var profile = Resources.Load<RoadWidthProfile>(RoadWidthProfile.ResourcePath);
+            if (profile == null || profile.Derived == null) return;
+            var file = JsonUtility.FromJson<RoadWidthsFile>(profile.Derived.text);
+            if (file?.roads == null) return;
+            if (file.profileVersion != profile.Version)
+                Debug.LogWarning($"[World] road_widths.json is from RoadWidthProfile v{file.profileVersion}, the profile is v{profile.Version}: re-derive (Veyra/World/Derive Road Widths)");
+            var byId = new Dictionary<string, RoadPath>();
+            foreach (var r in roads) byId[r.Data.id] = r;
+            foreach (var w in file.roads)
+                if (w != null && byId.TryGetValue(w.id, out var road)) road.Widen(w.width, w.keep, file.taperM);
+        }
+
+        public static RoadPath Road(string id)
+        {
+            EnsureLoaded();
+            foreach (var r in roads) if (r.Data.id == id) return r;
+            return null;
         }
 
         static T Load<T>(string path) where T : class
@@ -317,9 +381,10 @@ namespace VeyraCity.World
                         float t = L2 > 1e-6f ? Mathf.Clamp01(Vector2.Dot(ap, ab) / L2) : 0f;
                         var q = Vector3.Lerp(a, b, t);
                         float dh = new Vector2(p.x - q.x, p.z - q.z).magnitude;
-                        if (dh >= roads[r].HalfWidth - slack || Mathf.Abs(p.y - q.y) > maxDy) continue;
+                        float s = path.S[i] + t * Mathf.Sqrt(L2);
+                        if (dh >= roads[r].HalfWidthAt(s) - slack || Mathf.Abs(p.y - q.y) > maxDy) continue;
                         int existing = results.FindIndex(h => h.Road == r);
-                        var hit = new RoadHit { Road = r, Segment = i, S = path.S[i] + t * Mathf.Sqrt(L2), Distance = dh, Point = q, Tangent = (b - a).normalized };
+                        var hit = new RoadHit { Road = r, Segment = i, S = s, Distance = dh, Point = q, Tangent = (b - a).normalized };
                         if (existing < 0) results.Add(hit);
                         else if (dh < results[existing].Distance) results[existing] = hit;
                     }

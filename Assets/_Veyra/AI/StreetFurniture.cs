@@ -86,13 +86,13 @@ namespace VeyraCity.AI
                         if (!WorldData.NearestRoad(pe + d * 9f, 9f, out var jh) || jh.Road == r || Mathf.Abs(jh.Point.y - pe.y) > 3f) continue;
                         var rightE = new Vector3(d.z, 0f, -d.x);
                         float yawE = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
-                        int wDm = Mathf.RoundToInt(road.Data.width * 10f);
-                        float stop = TrafficLights.StopLineDistance(WorldData.Roads[jh.Road].HalfWidth);
+                        float stop = TrafficLights.StopLineDistance(WorldData.Roads[jh.Road].HalfWidthAt(jh.S));
                         if (stop > len * 0.4f) continue;   // very short block
                         float zebra = stop - 3f;            // the crossing sits between the stop line and the junction
-                        Add(Kind.Crosswalk, road.Path.PositionAt(end == 0 ? zebra : len - zebra), yawE, wDm);
+                        float sZ = end == 0 ? zebra : len - zebra, sS = end == 0 ? stop : len - stop;   // RD3: widths at these stations
+                        Add(Kind.Crosswalk, road.Path.PositionAt(sZ), yawE, Mathf.RoundToInt(road.WidthAt(sZ) * 10f));
                         // stop line across the arriving (right-hand) lanes, where traffic waits at a red
-                        Add(Kind.StopLine, road.Path.PositionAt(end == 0 ? stop : len - stop) + rightE * (road.HalfWidth * 0.5f), yawE, Mathf.RoundToInt(road.HalfWidth * 10f));
+                        Add(Kind.StopLine, road.Path.PositionAt(sS) + rightE * (road.HalfWidthAt(sS) * 0.5f), yawE, Mathf.RoundToInt(road.HalfWidthAt(sS) * 10f));
                         // painted lane arrows 12 m before the stop line, one per approach lane (round 2)
                         float arrowS = stop + 12f;
                         if (arrowS < len * 0.45f)
@@ -114,6 +114,7 @@ namespace VeyraCity.AI
                     t.y = 0f;
                     t.Normalize();
                     var right = new Vector3(t.z, 0f, -t.x);
+                    float hw = road.HalfWidthAt(s);   // RD3: the kerb here (kept stretches of a widened road are narrower)
                     for (int side = -1; side <= 1; side += 2)
                     {
                         var rng = new System.Random(r * 92821 + k * 131 + side * 7);
@@ -122,11 +123,11 @@ namespace VeyraCity.AI
                         // street-name signs at both ends of the block
                         if (k == 0 || s + 9f >= len - 16f)
                         {
-                            Add(Kind.Sign, p + right * side * (road.HalfWidth + 0.6f), along, 0);
+                            Add(Kind.Sign, p + right * side * (hw + 0.6f), along, 0);
                             continue;
                         }
-                        var kerb = p + right * side * (road.HalfWidth + 0.55f);
-                        var back = p + right * side * (road.HalfWidth + 3.7f);
+                        var kerb = p + right * side * (hw + 0.55f);
+                        var back = p + right * side * (hw + 3.7f);
                         if (NearOtherRoad(kerb, r)) continue;
                         double a = rng.NextDouble();
                         if (a < 0.05) Add(Kind.Hydrant, kerb, faceRoad, 0);
@@ -135,8 +136,8 @@ namespace VeyraCity.AI
                         else if (a < 0.27) Add(Kind.Mailbox, kerb, faceRoad, 0);
                         if (arterial && side > 0 && k % 26 == 7)
                         {
-                            Add(Kind.Shelter, p + right * side * (road.HalfWidth + 2.9f), faceRoad, rng.Next(4));
-                            Shelters.Add((p + right * side * (road.HalfWidth + 2.9f), faceRoad));
+                            Add(Kind.Shelter, p + right * side * (hw + 2.9f), faceRoad, rng.Next(4));
+                            Shelters.Add((p + right * side * (hw + 2.9f), faceRoad));
                             continue;
                         }
                         double b = rng.NextDouble();
@@ -145,7 +146,7 @@ namespace VeyraCity.AI
                         // a manhole cover in the lane every ~60 m on each side; one in four vents steam
                         if (road.Data.cls != "SV" && rng.NextDouble() < 0.14)
                         {
-                            var mh = p + right * side * (road.HalfWidth * (0.25f + 0.35f * (float)rng.NextDouble()));
+                            var mh = p + right * side * (hw * (0.25f + 0.35f * (float)rng.NextDouble()));
                             bool steam = rng.NextDouble() < 0.25;
                             Add(Kind.Manhole, mh, along, steam ? 1 : 0);
                             if (steam) vents.Add(mh);

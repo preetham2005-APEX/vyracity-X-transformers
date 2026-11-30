@@ -125,8 +125,18 @@ namespace VeyraCity.Testing
             return -1f;
         }
 
-        /// <summary>Lane offset to the right of travel: the centre of the right-hand half of the class width.</summary>
-        public static float LaneOffset(RoadRecord road) => road.ClassInfo.WidthM * 0.25f;
+        /// <summary>
+        /// Lane offset to the right of travel. A widened road (RD3, Data/Derived/road_widths.json) uses RoadPath.LaneOffset's layout, the
+        /// outer travel lane (keep right) that traffic uses, clear of the kerb parking lane; other roads keep the centre of the right-hand
+        /// half of the class width. shortcut: unwidened roads keep the old line until the city-wide rollout, so routes outside the pilot
+        /// drive as before.
+        /// </summary>
+        public static float LaneOffset(RoadRecord road)
+        {
+            var rp = WorldData.Road(road.Id);
+            if (rp != null && rp.Widened) return rp.LaneOffset(Mathf.Max(1, rp.Data.lanes) - 1);
+            return road.ClassInfo.WidthM * 0.25f;
+        }
 
         /// <summary>
         /// The lane path for one segment: road profile points (Unity space) from sStart towards sEnd, shifted right of travel by

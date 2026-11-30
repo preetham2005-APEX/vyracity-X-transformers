@@ -32,17 +32,20 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   `Docs/RD2_WIDTH_PROPOSAL.md` (`Tools/rd2_width_proposal.py`), approved by the user the same day. Re-run: `powershell -ExecutionPolicy Bypass -File Logs\RD1\run.ps1`
   (loads the whole city: alone, ≥ 6 GB free), then `python Tools/rd2_width_proposal.py` from Git Bash (PowerShell has no `python`).
 
+- **RD3 road-width pilot, D1 Crown Downtown, committed** (2026-11-30; PROJECT_STATUS row "RD3"). Evidence `Logs/RD3/`,
+  `Screenshots/2026-11-30_RD3/`. 23 roads (5 AR, 18 CO), 36.3 km widened: AR 20→22, CO 11→13.5 m; bridges, the parts outside D1
+  and 5 short junction-side stretches keep today's width with 20 m tapers. **Waiting for the user's review before any rollout.**
+
 ## Next
-- **Road widening, next session** (the user approved the recommended RD2 widths on 2026-11-30): HW 18→22, AR 20→22, CO 11→13.5,
-  MT 7.5→9.5, RU 7→9, GR 5.5→7 m; MW 32, EX 24, SV 12 and RW 45 stay. Plan from the brief (§2 S5): a `RoadWidthProfile` asset and
-  `Data/Derived/road_widths.json` applied by `WorldData` (`roads.json` stays as it is), runtime lane consumers through
-  `RoadPath.LaneOffset`, then `RoadRenderBuilder` → `DriveSurface` → `ShoulderSurface` → `RoadDecalBuilder` → `PropRoadClear` →
-  `CellDistributor`, piloted on one district first; never `CityBuilder.Build`.
-- **Where the new edge reaches something** (`Logs/RD1/corridor_report.csv`, 10 m samples): CO 765 (727 of them baked kerbside props
-  0.6-0.7 m behind today's kerb, which `PropRoadClear` must move), AR 113 (60 props, 24 city meshes, 15 water), HW 79 (62 city meshes
-  at today's edge on H2, H3, H4: keep today's width on those sections), MT 8 (terrain), RU 6 (water), GR 0. The audit counted those
-  props as fixed, so CO's cap (13.5 m against the 14 m target) is partly set by props the rebuild moves. Runtime props (furniture,
-  trees, signals, parked cars, placed from the CSVs) must move outward at spawn by their road's width change.
+- **The user reviews the D1 pilot** (`Screenshots/2026-11-30_RD3/`: `review_before_after.png`, `a22_before_after.png`,
+  `before|after/sheet_drive_*.png`, `after/taper_sheet.png`). Decisions for the rollout: (1) AR's centre turn lane is not modelled:
+  the 2 m goes to the kerb lanes (lanes stay 2 × 3.4 m from the centre line); adding it moves AR traffic 1.7 m outward; (2) the
+  rollout order of districts.
+- **Rollout, after the user's OK:** in `Resources/World/RoadWidthProfile.asset` empty `Districts` (or add the next district) and bump
+  `Version`; then `Logs\RD3\run.ps1 -Stage derive`, `-Stage chain`, `-Stage check`, and `Logs\RD3\game.ps1 -Stage tests`, `build`,
+  `routes`, `after` (copy the scripts to `Logs/RD4/` and change the folders). The scope (`-veyraRoadScope`) follows the widened
+  roads by itself. Expected keeps: H2/H3/H4 structures and walls, the D5 grid where buildings stand within 4 m of a 13.5 m kerb.
+  A15 (RU) is a closed loop: the deriver skips closed roads (no taper across the seam yet).
 - Deferred S2 (below), then the polish items: bigger hit ticks, bonnet eye vs convex hulls, camera collision vs kinematic bodies,
   crash-damage tuning for human play (the autopilot wrecked itself at Δv 10-23 m/s in CB11), enemies that fight back (BUG-181).
 
@@ -67,5 +70,9 @@ What is left for "all three routes pass their driving rules":
   `-veyraCombatTest 60 <shotdir>`, `-veyraIterShots <dir> -veyraIterAB bubble`; add `-veyraQaDir <dir>`.
 - Route: `Tools\run_autotest.cmd R_SMOKE 0 DevMono -veyraMute -veyraPhysicsLog`, then `Tools\verify_run.ps1` (write its output with
   `Out-File -Encoding utf8`; a plain `>` writes UTF-16 that grep cannot read).
+- Road widths (RD3): `powershell -ExecutionPolicy Bypass -File Logs\RD3\run.ps1 -Stage derive|chain|check` (audit + `road_widths.json`;
+  the scoped rebuild chain, saves the scene; audit + Validate Drivable), then `Logs\RD3\game.ps1 -Stage before|tests|build|routes|after`.
+  Run the chain only with `-veyraRoadScope` (the script does): a city-wide re-run of the shoulders drifts (each run follows terrain
+  the last one raised; measured up to 2.6 m on D5 / A7 embankments in the first, unscoped RD3 run, which was reverted).
 - Never commit `Assets/_Veyra/Scenes/VeyraCity_Boot.unity` (every build re-saves it) or the two `ArtSource/Downloads/Freesound_*.licence.json`
   (local Bumblebee sound test). Never print `Logs/Editor.log` (it holds a sign-in token).

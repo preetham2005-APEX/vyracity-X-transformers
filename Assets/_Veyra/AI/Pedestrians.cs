@@ -120,7 +120,7 @@ namespace VeyraCity.AI
                     var right = new Vector3(t.z, 0f, -t.x).normalized;
                     for (int side = -1; side <= 1; side += 2)
                     {
-                        float lat = side * (road.HalfWidth + 1.3f);
+                        float lat = side * (road.HalfWidthAt(s) + 1.3f);   // RD3: the pavement here
                         var q = p + right * lat;
                         if (WorldData.NearestRoad(q, 3.5f, out var hit) && hit.Road != r) continue;   // junction mouth
                         anchors.Add(new Anchor { Road = r, S = s, Lateral = lat });

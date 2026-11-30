@@ -21,7 +21,11 @@ namespace VeyraCity.EditorTools
     /// each side and what limits it; the widest carriageway that keeps the authoritative centre line (symmetric) and still leaves the
     /// sidewalk allowance on both sides (4 m in town: 3.2 m sidewalk, kerb, 0.5 m; a 1 m shoulder outside town). Runtime-spawned street
     /// props, parked cars and traffic are not in the edit-time scene and are not counted (their placement data is reported separately).
-    /// Read-only and re-runnable: it changes nothing; writes <c>Logs/RD1/corridor_report.csv</c> and <c>corridor_summary.txt</c>.
+    /// RD3: the "fixed" columns ignore what a widening moves or re-cuts (baked props: PropRoadClear; rising ground: the drive surface
+    /// carves it; the road's own shoulder slopes: rebuilt), so they give the room a building, wall, parapet, other road or water leaves;
+    /// width_now is the width in force at the sample (<see cref="RoadPath.WidthAt"/>, derived widths applied).
+    /// Read-only and re-runnable: it changes nothing; writes <c>Logs/RD1/corridor_report.csv</c> and <c>corridor_summary.txt</c>
+    /// (<c>-veyraAuditDir &lt;dir&gt;</c> writes them there instead).
     /// Batch (memory-heavy: it loads the whole city; run it alone): <c>-executeMethod VeyraCity.EditorTools.RoadCorridorAudit.BatchRun</c>.
     /// </summary>
     public static class RoadCorridorAudit
@@ -59,7 +63,8 @@ namespace VeyraCity.EditorTools
             WorldData.EnsureLoaded();
             var water = WaterEdges(out float riverHalf);
             var inv = CultureInfo.InvariantCulture;
-            var csv = new StringBuilder("road,cls,s,unity_x,unity_z,width_now,left_free,right_free,left_hit,right_hit,water_m,max_width\n");
+            var csv = new StringBuilder("road,cls,s,unity_x,unity_z,width_now,left_free,right_free,left_hit,right_hit,water_m,max_width,left_fixed,right_fixed,max_width_fixed\n");
+            var over = new SortedDictionary<string, int[]>();   // per class: samples, width over the room (all), over the fixed room
             var byClass = new SortedDictionary<string, List<(float now, float max)>>();
             var limiters = new Dictionary<string, int>();
             int samples = 0;
@@ -77,22 +82,31 @@ namespace VeyraCity.EditorTools
                     t.Normalize();
                     var right = new Vector3(t.z, 0f, -t.x);
                     Vector3 o = c + Vector3.up * RayHeight;
-                    float l = Free(o, -right, out string lHit), r = Free(o, right, out string rHit);
+                    float l = Free(o, -right, out string lHit, out float lFixed), r = Free(o, right, out string rHit, out float rFixed);
                     float w = WaterDistance(WorldCoordinates.FromUnity(c), water, riverHalf);
                     if (w < l) { l = w; lHit = "water"; }
                     if (w < r) { r = w; rHit = "water"; }
-                    float max = MaxWidth(l, r, allowance);
-                    list.Add((road.Data.width, max));
+                    lFixed = Mathf.Min(lFixed, w); rFixed = Mathf.Min(rFixed, w);
+                    float max = MaxWidth(l, r, allowance), maxFixed = MaxWidth(lFixed, rFixed, allowance);
+                    float now = road.WidthAt(s);
+                    list.Add((now, max));
+                    if (!over.TryGetValue(cls, out var ov)) over[cls] = ov = new int[3];
+                    ov[0]++;
+                    if (now > max + 0.05f) ov[1]++;
+                    if (now > maxFixed + 0.05f) ov[2]++;
                     Count(limiters, l <= r ? lHit : rHit);
                     samples++;
                     csv.Append(road.Data.id).Append(',').Append(cls).Append(',').Append(s.ToString("0", inv)).Append(',')
                        .Append(c.x.ToString("0.0", inv)).Append(',').Append(c.z.ToString("0.0", inv)).Append(',')
-                       .Append(road.Data.width.ToString("0.0", inv)).Append(',').Append(l.ToString("0.0", inv)).Append(',').Append(r.ToString("0.0", inv)).Append(',')
+                       .Append(now.ToString("0.0", inv)).Append(',').Append(l.ToString("0.0", inv)).Append(',').Append(r.ToString("0.0", inv)).Append(',')
                        .Append(Csv(lHit)).Append(',').Append(Csv(rHit)).Append(',').Append(w >= Reach ? "" : w.ToString("0.0", inv)).Append(',')
-                       .Append(max.ToString("0.0", inv)).Append('\n');
+                       .Append(max.ToString("0.0", inv)).Append(',').Append(lFixed.ToString("0.0", inv)).Append(',').Append(rFixed.ToString("0.0", inv)).Append(',')
+                       .Append(maxFixed.ToString("0.0", inv)).Append('\n');
                 }
             }
-            string dir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "RD1"));
+            var args = Environment.GetCommandLineArgs();
+            int ai = Array.IndexOf(args, "-veyraAuditDir");
+            string dir = Path.GetFullPath(ai >= 0 && ai + 1 < args.Length ? args[ai + 1] : Path.Combine(Application.dataPath, "..", "Logs", "RD1"));
             Directory.CreateDirectory(dir);
             File.WriteAllText(Path.Combine(dir, "corridor_report.csv"), csv.ToString());
             var sum = new StringBuilder($"RD1 road corridor audit {DateTime.Now:yyyy-MM-dd HH:mm}: {samples} samples every {Step} m, rays at {RayHeight} m to {Reach} m, " +
@@ -106,27 +120,38 @@ namespace VeyraCity.EditorTools
                 float under = kv.Value.Count(v => v.max <= v.now) / (float)kv.Value.Count;
                 sum.AppendLine($"{kv.Key},{maxes.Count},{now:0.0},{Pct(maxes, 0.10f):0.0},{Pct(maxes, 0.25f):0.0},{Pct(maxes, 0.5f):0.0},{under:P0}");
             }
+            sum.AppendLine("class,samples,width_now_over_room,width_now_over_fixed_room (fixed: buildings, walls, parapets, other roads, water)");
+            foreach (var kv in over) sum.AppendLine($"{kv.Key},{kv.Value[0]},{kv.Value[1]},{kv.Value[2]}");
             sum.AppendLine("what limits the narrower side (samples):");
             foreach (var kv in limiters.OrderByDescending(k => k.Value).Take(25)) sum.AppendLine($"  {kv.Value,6}  {kv.Key}");
             File.WriteAllText(Path.Combine(dir, "corridor_summary.txt"), sum.ToString());
             return $"[RoadCorridorAudit] {samples} samples -> {dir}\n{sum}";
         }
 
-        /// <summary>Free distance along <paramref name="dir"/> to the nearest static collider (none: <see cref="Reach"/>), and what it is.</summary>
-        static float Free(Vector3 origin, Vector3 dir, out string what)
+        /// <summary>A limit a widening moves or re-cuts: baked props (PropRoadClear), rising ground (the drive surface carves it),
+        /// shoulder slopes (rebuilt from the drive surface).</summary>
+        public static bool Soft(string label) =>
+            label.StartsWith("World/PropColliders") || label.StartsWith("World/Terrain") || label.StartsWith("World/Shoulders");
+
+        /// <summary>Free distance along <paramref name="dir"/> to the nearest static collider (none: <see cref="Reach"/>), and what it is;
+        /// <paramref name="fixedFree"/> skips the <see cref="Soft"/> limits.</summary>
+        static float Free(Vector3 origin, Vector3 dir, out string what, out float fixedFree)
         {
             what = "";
+            fixedFree = Reach;
             int n = Physics.RaycastNonAlloc(origin, dir, hits, Reach, ~0, QueryTriggerInteraction.Ignore);
             float best = Reach;
             for (int i = 0; i < n; i++)
             {
                 var h = hits[i];
-                if (h.distance >= best) continue;
                 var rb = h.collider.attachedRigidbody;
                 if (rb != null && !rb.isKinematic) continue;   // loose bodies are not part of the corridor
                 if (h.collider.gameObject.layer == WaterLayer) continue;   // water is measured from the design data
+                string label = Label(h.collider.transform);
+                if (!Soft(label) && h.distance < fixedFree) fixedFree = h.distance;
+                if (h.distance >= best) continue;
                 best = h.distance;
-                what = Label(h.collider.transform);
+                what = label;
             }
             return best;
         }

@@ -42,10 +42,30 @@ namespace VeyraCity.EditorTools
             if (world == null) return "FAIL: no World root\n";
             var ds = world.transform.Find("DriveSurface");
             if (ds == null) return "FAIL: no World/DriveSurface (run the drive surface first)\n";
+            // RD3: with RoadWidthDeriver.Scope set, only the scoped chunks are rebuilt; the other shoulders stay as they are
+            var roadIndex = new Dictionary<string, int>();
+            for (int i = 0; i < WorldData.Roads.Count; i++) roadIndex[WorldData.Roads[i].Data.id] = i;
+            bool Scoped(string name)   // SH_<road>_<chunk>_<band>
+            {
+                if (RoadWidthDeriver.Scope == null) return true;
+                var parts = name.Split('_');
+                if (parts.Length < 4 || !int.TryParse(parts[parts.Length - 2], out int chunk)) return false;
+                string id = string.Join("_", parts, 1, parts.Length - 3);
+                return roadIndex.TryGetValue(id, out int ri) && RoadWidthDeriver.InScope(ri, chunk * RoadWidthDeriver.ChunkM);
+            }
             var old = world.transform.Find(RootName);
-            if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
-            var root = new GameObject(RootName) { isStatic = true }.transform;
-            root.SetParent(world.transform, false);
+            Transform root;
+            if (old != null && RoadWidthDeriver.Scope != null)
+            {
+                root = old;
+                for (int i = root.childCount - 1; i >= 0; i--) if (Scoped(root.GetChild(i).name)) UnityEngine.Object.DestroyImmediate(root.GetChild(i).gameObject);
+            }
+            else
+            {
+                if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+                root = new GameObject(RootName) { isStatic = true }.transform;
+                root.SetParent(world.transform, false);
+            }
             Directory.CreateDirectory(MeshDir);
             SurfaceDefinition Surf(string id) => AssetDatabase.LoadAssetAtPath<SurfaceDefinition>($"Assets/_Veyra/Data/Surfaces/{id}.asset");
             var concrete = Surf("concrete"); var gravel = Surf("gravel"); var grassS = Surf("grass");
@@ -109,6 +129,7 @@ namespace VeyraCity.EditorTools
                 int perChunk = Mathf.RoundToInt(ChunkLength / Step);
                 foreach (var kv in parts)
                 {
+                    if (!RoadWidthDeriver.InScope(r, kv.Key * ChunkLength)) continue;
                     var src = kv.Value.vertices;
                     int rows = src.Length / cols;
                     if (rows < 2) continue;
@@ -190,7 +211,7 @@ namespace VeyraCity.EditorTools
                 }
             }
             foreach (var f in Directory.GetFiles(MeshDir, "*.asset"))
-                if (!keep.Contains(Path.GetFileNameWithoutExtension(f))) AssetDatabase.DeleteAsset(f.Replace('\\', '/'));
+                if (!keep.Contains(Path.GetFileNameWithoutExtension(f)) && Scoped(Path.GetFileNameWithoutExtension(f))) AssetDatabase.DeleteAsset(f.Replace('\\', '/'));
             int raisedTexels = 0; float maxRaise = 0f;
             foreach (var grp in raise.GroupBy(kv => kv.Key.Item1))
             {
@@ -207,6 +228,7 @@ namespace VeyraCity.EditorTools
             }
             sb.AppendLine($"  terrain raised under the embankment bands: {raisedTexels:N0} heightmap texels on {raise.Select(k => k.Key.Item1).Distinct().Count()} terrains, max {maxRaise:F2} m (never lowered)");
             AssetDatabase.SaveAssets();
+            if (RoadWidthDeriver.Scope != null) sb.AppendLine($"  RD3 scope: {RoadWidthDeriver.Scope.Count} road chunks rebuilt, the rest kept");
             sb.AppendLine($"  {keep.Count} shoulder chunks, {tris:N0} triangles, {built:N0} row segments; skipped rows: structure {skippedStructure:N0}, junction mouth {skippedOpen:N0}; no terrain beyond the edge {noTerrain:N0}");
             Directory.CreateDirectory("Logs/Shoulders");
             File.WriteAllText("Logs/Shoulders/shoulders.txt", sb.ToString());

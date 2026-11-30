@@ -140,6 +140,7 @@ namespace VeyraCity.EditorTools
                     if (road.StructureAt(path.SegmentAt(s)) != StructureKind.None) continue;
                     var c = path.PositionAt(s); var t = path.TangentAt(s); t.y = 0f; if (t.sqrMagnitude < 1e-6f) continue; t.Normalize();
                     var right = new Vector3(t.z, 0f, -t.x);
+                    hw = road.HalfWidthAt(s); laneW = 2f * hw / lanes;   // RD3: kept stretches of a widened road are narrower
                     Vector3 LaneCentre(int lane) => c + right * (-hw + laneW * (lane + 0.5f));
                     int step = Mathf.RoundToInt(s / 4f);
                     if (urban)

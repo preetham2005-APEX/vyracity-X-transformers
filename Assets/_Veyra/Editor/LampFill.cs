@@ -83,7 +83,7 @@ namespace VeyraCity.EditorTools
                     var t = road.Path.TangentAt(s); t.y = 0f; t.Normalize();
                     var right = new Vector3(t.z, 0f, -t.x);
                     float side = (k & 1) == 0 ? 1f : -1f;
-                    var q = p + right * side * (road.HalfWidth + 0.7f);
+                    var q = p + right * side * (road.HalfWidthAt(s) + 0.7f);
                     if (LampNear(q) || InBuilding(q)) continue;
                     // the lamp's arm reaches along its local +Z towards the road (data lamps: LightOffset z > 0)
                     var toRoad = -right * side;

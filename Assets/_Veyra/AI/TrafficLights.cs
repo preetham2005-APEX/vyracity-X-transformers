@@ -92,14 +92,15 @@ namespace VeyraCity.AI
                     if (!WorldData.NearestRoad(p + d * 9f, 9f, out var hit) || hit.Road == r) continue;
                     if (Mathf.Abs(hit.Point.y - p.y) > 3f) continue;  // grade-separated: no signal
                     var right = new Vector3(d.z, 0f, -d.x);
-                    var pos = p - d * 7f + right * (road.HalfWidth + 0.9f);
+                    float hw = road.HalfWidthAt(end == 0 ? 7f : len - 7f);   // RD3: the kerb at the pole
+                    var pos = p - d * 7f + right * (hw + 0.9f);
                     int idx = sites.Count;
                     siteByRoadEnd[r * 2 + end] = idx;
-                    stopBySite.Add(StopLineDistance(roads[hit.Road].HalfWidth));
+                    stopBySite.Add(StopLineDistance(roads[hit.Road].HalfWidthAt(hit.S)));
                     // approaches of the same junction alternate their phase by half a cycle
                     long jkey = Key(Mathf.RoundToInt(p.x / 25f), Mathf.RoundToInt(p.z / 25f));
                     float offset = (Mathf.Abs(Vector3.Dot(d, Vector3.right)) > 0.7f ? 0f : Cycle * 0.5f) + (jkey & 7) * 0.37f;
-                    sites.Add(new Site { Pos = pos, Facing = -d, Arm = Mathf.Clamp(road.HalfWidth - 0.6f, 2.5f, 6.5f), Offset = offset });
+                    sites.Add(new Site { Pos = pos, Facing = -d, Arm = Mathf.Clamp(hw - 0.6f, 2.5f, 6.5f), Offset = offset });
                     long key = Key(Mathf.FloorToInt(pos.x / Cell), Mathf.FloorToInt(pos.z / Cell));
                     if (!grid.TryGetValue(key, out var list)) grid[key] = list = new List<int>();
                     list.Add(idx);

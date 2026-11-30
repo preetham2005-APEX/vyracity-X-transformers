@@ -26,12 +26,19 @@ namespace VeyraCity.EditorTools
                 int i = Array.IndexOf(args, "-veyraSteps");
                 string steps = i >= 0 && i + 1 < args.Length ? args[i + 1] : "roads,grass,terrainmaps";
                 var scene = EditorSceneManager.OpenScene(CellDistributor.AuthoringScene, OpenSceneMode.Single);
+                if (Array.IndexOf(args, "-veyraRoadScope") >= 0)
+                {
+                    RoadWidthDeriver.Scope = RoadWidthDeriver.EditScope();
+                    log.AppendLine($"RD3 road scope: {RoadWidthDeriver.Scope.Count} chunks of 100 m on {RoadWidthDeriver.Scope.Select(c => c.road).Distinct().Count()} roads (terrain carve, shoulders)");
+                }
                 foreach (var raw in steps.Split(','))
                 {
                     string s = raw.Trim().ToLowerInvariant();
                     var t0 = DateTime.Now;
                     switch (s)
                     {
+                        // RD3 road widening (after RoadWidthDeriver.BatchRun): drivesurface,roads,shoulders,roaddecals,lampfill,propclear
+                        case "drivesurface": log.Append(DriveSurface.Build()); break;
                         case "roads": log.Append(RoadRenderBuilder.Build()); break;
                         case "grass": log.Append(GrassMasks.Apply()); break;
                         case "regrass":   // replant (GrassBuilder), then the masks

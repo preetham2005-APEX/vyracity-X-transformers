@@ -91,7 +91,7 @@ namespace VeyraCity.AI
                         var rng = new System.Random(r * 7919 + k * 31 + side * 3);
                         if (rng.NextDouble() > Occupancy) continue;
                         // centre 0.95 m inside the kerb: a 1.9 m car then stays clear of an 11 m collector's 3.5 m lane
-                        var pos = p + right * side * (road.HalfWidth - 0.95f);
+                        var pos = p + right * side * (road.HalfWidthAt(s) - 0.95f);   // RD3: the kerb here (kept stretches are narrower)
                         if (NearJunction(pos, right * side, t, r)) continue;
                         var dir = side > 0 ? t : -t;                        // right-hand traffic: parked with the flow
                         int idx = slots.Count;

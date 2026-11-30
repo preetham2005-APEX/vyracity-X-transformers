@@ -1,8 +1,10 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
 using UnityEngine;
+using VeyraCity.Core;
 using VeyraCity.World;
 
 namespace VeyraCity.EditorTools
@@ -15,11 +17,15 @@ namespace VeyraCity.EditorTools
     /// "Inside" = the base point and four points 0.75 m around it all lie on M_Asphalt triangles within 2 m of the base
     /// height (a lamp on the kerb line keeps its place). Idempotent: a second run removes nothing.
     /// Report: Logs/ITER/propclear.txt (every removed placement).
+    /// RD3: first, props on the kerb or pavement of a widened road move outward with it (<see cref="MoveKerbside"/>).
     /// </summary>
     public static class PropRoadClear
     {
         const float Grid = 10f;
         const float Inset = 0.75f;
+        /// <summary>RD3: the props this tool moved, "to" and "from" (the data position) per row; undone before every run.</summary>
+        public const string MovesPath = "Assets/_Veyra/Data/Derived/prop_road_moves.csv";
+        const float KerbBand = 3.3f;   // kerb (0.3 m) + the widest pavement (AR 3 m) behind roads.json's kerb line
 
         public static string Run()
         {
@@ -28,6 +34,7 @@ namespace VeyraCity.EditorTools
             GameObject world = null;
             foreach (var r in ipr.gameObject.scene.GetRootGameObjects()) if (r.name == "World") world = r;
             if (world == null) return "propclear: no World root";
+            string moves = MoveKerbside(ipr, world.transform);
 
             var grid = new Dictionary<long, List<Vector3>>();
             long Key(float x, float z) => ((long)Mathf.FloorToInt(x / Grid) << 32) ^ (uint)Mathf.FloorToInt(z / Grid);
@@ -117,7 +124,80 @@ namespace VeyraCity.EditorTools
             File.WriteAllText("Logs/ITER/propclear.txt", report.ToString());
             string colliders = PropColliderBuilder.Build(false);
             string by = string.Join(", ", perProto.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}"));
-            return $"Prop road clear: {meshes} asphalt meshes, {removed} placements on the carriageway skipped ({by}), {kept:N0} kept; {colliders}";
+            return $"Prop road clear: {moves}; {meshes} asphalt meshes, {removed} placements on the carriageway skipped ({by}), {kept:N0} kept; {colliders}";
+        }
+
+        /// <summary>
+        /// RD3: a placement-data prop whose base lies between 0.5 m inside roads.json's kerb line and <see cref="KerbBand"/> behind it,
+        /// on a widened road, moves straight out from the centre line by that road's width change at its station (away from each such
+        /// road, so a junction corner moves out of both), so it keeps its place on the new pavement; its base snaps to a surface within 0.5 m (the new
+        /// pavement). LampFill's lamps (cells of scale 1.0001) are skipped: LampFill places them at the new kerb itself. The previous
+        /// run's moves (<see cref="MovesPath"/>) are undone first, so a re-run, or new widths, start from the data positions.
+        /// </summary>
+        static string MoveKerbside(InstancedPropRenderer ipr, Transform world)
+        {
+            var inv = CultureInfo.InvariantCulture;
+            string Key(Vector4 v) => v.x.ToString("F3", inv) + "," + v.z.ToString("F3", inv);
+            float F(string s) => float.Parse(s, inv);
+            var undo = new Dictionary<string, Vector4>();
+            if (File.Exists(MovesPath))
+                foreach (var line in File.ReadAllLines(MovesPath).Skip(1))
+                {
+                    var f = line.Split(',');
+                    if (f.Length >= 8) undo[Key(new Vector4(F(f[0]), F(f[1]), F(f[2]), F(f[3])))] = new Vector4(F(f[4]), F(f[5]), F(f[6]), F(f[7]));
+                }
+            WorldData.EnsureLoaded();
+            Physics.SyncTransforms();
+            var props = world.Find("PropColliders");
+            var hits = new List<WorldData.RoadHit>();
+            var ray = new RaycastHit[8];
+            var log = new StringBuilder("to_x,to_y,to_z,to_yaw,from_x,from_y,from_z,from_yaw,prototype\n");
+            int restored = 0, moved = 0, snapped = 0;
+            foreach (var cell in ipr.Cells)
+            {
+                if (cell.Placements == null || cell.Prototype < 0 || cell.Prototype >= ipr.Prototypes.Length) continue;
+                if (cell.Scales != null && cell.Scales.Length > 0 && cell.Scales.All(s => Mathf.Approximately(s, 1.0001f))) continue;
+                var bounds = cell.Bounds;
+                for (int i = 0; i < cell.Placements.Length; i++)
+                {
+                    var q = cell.Placements[i];
+                    if (undo.TryGetValue(Key(q), out var data)) { q = data; restored++; }
+                    var pos = new Vector3(q.x, q.y, q.z);
+                    WorldData.RoadsAt(pos, -(KerbBand + 1.5f), 3f, hits);
+                    // away from every widened road whose kerb band holds the prop (a junction corner moves out of both)
+                    var shift = Vector3.zero;
+                    foreach (var h in hits)
+                    {
+                        var road = WorldData.Roads[h.Road];
+                        if (!road.Widened) continue;
+                        float kerb = road.DesignWidth * 0.5f, delta = road.HalfWidthAt(h.S) - kerb, x = h.Distance - kerb;
+                        var outward = new Vector3(pos.x - h.Point.x, 0f, pos.z - h.Point.z);
+                        if (delta < 0.01f || x < -0.5f || x > KerbBand || outward.sqrMagnitude < 1e-6f) continue;
+                        shift += outward.normalized * delta;
+                    }
+                    if (shift.sqrMagnitude > 1e-6f)
+                    {
+                        var np = pos + shift;
+                        float y = q.y, gd = float.MaxValue;
+                        int n = Physics.RaycastNonAlloc(new Vector3(np.x, y + 0.5f, np.z), Vector3.down, ray, 1f, VeyraLayers.WorldMask, QueryTriggerInteraction.Ignore);
+                        for (int k = 0; k < n; k++)
+                            if ((props == null || !ray[k].collider.transform.IsChildOf(props)) && ray[k].distance < gd) { gd = ray[k].distance; y = ray[k].point.y; }
+                        if (gd < float.MaxValue) snapped++;
+                        var to = new Vector4(np.x, y, np.z, q.w);
+                        log.Append(to.x.ToString("R", inv)).Append(',').Append(to.y.ToString("R", inv)).Append(',').Append(to.z.ToString("R", inv)).Append(',').Append(to.w.ToString("R", inv)).Append(',')
+                           .Append(q.x.ToString("R", inv)).Append(',').Append(q.y.ToString("R", inv)).Append(',').Append(q.z.ToString("R", inv)).Append(',').Append(q.w.ToString("R", inv)).Append(',')
+                           .Append(ipr.Prototypes[cell.Prototype].Name).Append('\n');
+                        q = to;
+                        bounds.Encapsulate(np);
+                        moved++;
+                    }
+                    cell.Placements[i] = q;
+                }
+                cell.Bounds = bounds;
+            }
+            File.WriteAllText(MovesPath, log.ToString());
+            UnityEditor.AssetDatabase.ImportAsset(MovesPath);
+            return $"RD3 kerbside props moved out with their widened road {moved} (based on a surface {snapped}; previous moves undone first {restored}; list {MovesPath})";
         }
     }
 }

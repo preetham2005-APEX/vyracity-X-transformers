@@ -115,7 +115,7 @@ namespace VeyraCity.EditorTools
             Directory.CreateDirectory(MeshDir);
 
             var roads = WorldData.Roads;
-            var order = Enumerable.Range(0, roads.Count).OrderByDescending(r => WorldData.Rank(roads[r])).ThenByDescending(r => roads[r].Data.width).ThenBy(r => r).ToArray();
+            var order = Enumerable.Range(0, roads.Count).OrderByDescending(r => WorldData.Rank(roads[r])).ThenByDescending(r => roads[r].DesignWidth).ThenBy(r => r).ToArray();   // RD3: as DriveSurface
             rankPos = new int[roads.Count];
             for (int i = 0; i < order.Length; i++) rankPos[order[i]] = i;
 
@@ -222,7 +222,6 @@ namespace VeyraCity.EditorTools
         static void BuildRoad(int r, RoadPath road, List<Vector3[]> grid, int cols, Dictionary<string, Part[]> parts, ref int junctionRows, ref int openKerbRows)
         {
             var d = road.Data;
-            float hw = road.HalfWidth, width = d.width;
             bool urban = Urban.Contains(d.cls);
             bool gravel = d.cls == "GR";
             bool divided = road.Divided;
@@ -237,25 +236,27 @@ namespace VeyraCity.EditorTools
 
             // per row: frame, structure, junction state, kerb openings
             var centre = new Vector3[n]; var right = new Vector3[n]; var s = new float[n];
+            var hwA = new float[n]; var wA = new float[n];   // RD3: carriageway per row (narrower on a widened road's kept stretches)
             var structure = new bool[n]; var inJunction = new bool[n]; var nearJunction = new float[n];
             var openL = new bool[n]; var openR = new bool[n];
             for (int k = 0; k < n; k++)
             {
                 s[k] = Mathf.Min(k * Step, path.Length);
+                wA[k] = road.WidthAt(s[k]); hwA[k] = wA[k] * 0.5f;
                 var row = grid[k];
                 centre[k] = (row[0] + row[cols - 1]) * 0.5f;
                 var rr = row[cols - 1] - row[0]; rr.y = 0f;
                 right[k] = rr.sqrMagnitude > 1e-6f ? rr.normalized : Vector3.right;
                 structure[k] = road.StructureAt(path.SegmentAt(s[k])) != StructureKind.None;
-                WorldData.RoadsAt(centre[k], -(hw + 1f), 3f, hits);
+                WorldData.RoadsAt(centre[k], -(hwA[k] + 1f), 3f, hits);
                 foreach (var h in hits)
                 {
                     if (h.Road == r) continue;
-                    if (h.Distance < WorldData.Roads[h.Road].HalfWidth + 0.5f) inJunction[k] = true;
+                    if (h.Distance < WorldData.Roads[h.Road].HalfWidthAt(h.S) + 0.5f) inJunction[k] = true;
                 }
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    var kerbPt = centre[k] + right[k] * side * (hw + 1.2f);
+                    var kerbPt = centre[k] + right[k] * side * (hwA[k] + 1.2f);
                     kerbPt.y = centre[k].y;
                     WorldData.RoadsAt(kerbPt, -0.5f, 3f, hits);
                     bool open = hits.Any(h => h.Road != r);
@@ -295,6 +296,7 @@ namespace VeyraCity.EditorTools
             Vector3 Surface(int k, int j)
             {
                 var p = grid[k][j];
+                float hw = hwA[k], width = wA[k];
                 float lat = -hw + width * j / (cols - 1);
                 float crown = -Crown * Mathf.Abs(lat);
                 float gut = Mathf.Abs(lat) > hw - GutterW && urban && !structure[k] ? -GutterDepth * Mathf.InverseLerp(hw - GutterW, hw, Mathf.Abs(lat)) : 0f;
@@ -321,9 +323,9 @@ namespace VeyraCity.EditorTools
                     for (int c = 0; c < colIdx.Length; c++)
                     {
                         int j = colIdx[c];
-                        float lat = -hw + width * j / (cols - 1);
-                        a[c] = part.Add(Surface(k0, j), new Vector2(lat + hw, s[k0]), new Vector2((lat + hw) / width, lanesTotal), Wear(r, k0, lat, hw, s[k0], nearJunction[k0], urban));
-                        b[c] = part.Add(Surface(k1, j), new Vector2(lat + hw, s[k1]), new Vector2((lat + hw) / width, lanesTotal), Wear(r, k1, lat, hw, s[k1], nearJunction[k1], urban));
+                        float lat0 = -hwA[k0] + wA[k0] * j / (cols - 1), lat1 = -hwA[k1] + wA[k1] * j / (cols - 1);
+                        a[c] = part.Add(Surface(k0, j), new Vector2(lat0 + hwA[k0], s[k0]), new Vector2((lat0 + hwA[k0]) / wA[k0], lanesTotal), Wear(r, k0, lat0, hwA[k0], s[k0], nearJunction[k0], urban));
+                        b[c] = part.Add(Surface(k1, j), new Vector2(lat1 + hwA[k1], s[k1]), new Vector2((lat1 + hwA[k1]) / wA[k1], lanesTotal), Wear(r, k1, lat1, hwA[k1], s[k1], nearJunction[k1], urban));
                     }
                     for (int c = 0; c + 1 < colIdx.Length; c++) part.Quad(asphalt, a[c], a[c + 1], b[c], b[c + 1]);
 
@@ -383,11 +385,11 @@ namespace VeyraCity.EditorTools
                     if (markOff[k0] || markOff[k1]) continue;
                     // iteration 3: zebra crossing on urban approaches, in the 2 m row just before the junction markings stop
                     bool zebra = urban && lod == 0 && ((k1 + 1 < n && markOff[k1 + 1]) || (k0 - 1 >= 0 && markOff[k0 - 1]));
-                    void Line(M m, float lat, float w)
+                    // a line at lateral offset lat0 on row k0 and lat1 on row k1 (an edge line follows a taper)
+                    void Line(M m, float lat0, float lat1, float w)
                     {
-                        float l0 = lat - w * 0.5f, l1 = lat + w * 0.5f;
-                        var p00 = Lat(grid, k0, cols, hw, width, l0) + Vector3.up * MarkLift; var p01 = Lat(grid, k0, cols, hw, width, l1) + Vector3.up * MarkLift;
-                        var p10 = Lat(grid, k1, cols, hw, width, l0) + Vector3.up * MarkLift; var p11 = Lat(grid, k1, cols, hw, width, l1) + Vector3.up * MarkLift;
+                        var p00 = Lat(grid, k0, cols, hwA[k0], wA[k0], lat0 - w * 0.5f) + Vector3.up * MarkLift; var p01 = Lat(grid, k0, cols, hwA[k0], wA[k0], lat0 + w * 0.5f) + Vector3.up * MarkLift;
+                        var p10 = Lat(grid, k1, cols, hwA[k1], wA[k1], lat1 - w * 0.5f) + Vector3.up * MarkLift; var p11 = Lat(grid, k1, cols, hwA[k1], wA[k1], lat1 + w * 0.5f) + Vector3.up * MarkLift;
                         var white = new Color32(255, 255, 255, 255);
                         int i0 = part.Add(p00, new Vector2(0f, s[k0]), Vector2.zero, white), i1 = part.Add(p01, new Vector2(1f, s[k0]), Vector2.zero, white);
                         int i2 = part.Add(p10, new Vector2(0f, s[k1]), Vector2.zero, white), i3 = part.Add(p11, new Vector2(1f, s[k1]), Vector2.zero, white);
@@ -396,7 +398,7 @@ namespace VeyraCity.EditorTools
                     // a marking patch between lateral offsets l0..l1 and fractions f0..f1 of the row (k0 -> k1)
                     void Patch(M m, float l0, float l1, float f0, float f1)
                     {
-                        Vector3 P(float l, float f) => Vector3.Lerp(Lat(grid, k0, cols, hw, width, l), Lat(grid, k1, cols, hw, width, l), f) + Vector3.up * MarkLift;
+                        Vector3 P(float l, float f) => Vector3.Lerp(Lat(grid, k0, cols, hwA[k0], wA[k0], l), Lat(grid, k1, cols, hwA[k1], wA[k1], l), f) + Vector3.up * MarkLift;
                         var white = new Color32(255, 255, 255, 255);
                         float sa = Mathf.Lerp(s[k0], s[k1], f0), sb = Mathf.Lerp(s[k0], s[k1], f1);
                         int i0 = part.Add(P(l0, f0), new Vector2(0f, sa), Vector2.zero, white), i1 = part.Add(P(l1, f0), new Vector2(1f, sa), Vector2.zero, white);
@@ -408,6 +410,7 @@ namespace VeyraCity.EditorTools
                         // iteration 8: stop line (0.4 m) across the approach lanes on the far side from the junction, then the
                         // zebra stripes (right-hand traffic: approaching with increasing s uses lat > 0)
                         bool ahead = k1 + 1 < n && markOff[k1 + 1];
+                        float hw = Mathf.Min(hwA[k0], hwA[k1]);
                         float fa = ahead ? 0.3f : 0f, fb = ahead ? 1f : 0.7f;
                         for (float zl = -hw + 0.6f; zl < hw - 0.5f; zl += 1.0f) Patch(M.White, zl, zl + 0.5f, fa, fb);
                         float stopIn = divided ? MedianHalf : 0.15f;
@@ -417,16 +420,23 @@ namespace VeyraCity.EditorTools
                     }
                     bool dash = (s[k0] % dashCycle) < dashOn;
                     float edgeInset = fast ? 0.5f : 0.35f;
-                    Line(M.White, -hw + edgeInset, 0.15f);
-                    Line(M.White, hw - edgeInset, 0.15f);
+                    // RD3: a widened undivided road paints RoadPath's lanes (the ones traffic, parked cars and the autopilot use): lane
+                    // lines every LaneWidth and the edge line just outside the outer travel lane; beyond it the kerb (parking) lane or
+                    // shoulder. Other roads keep the edge line at the kerb and lanes spread over the half-width.
+                    float travel = road.Widened && !divided ? lanesPerDir * road.LaneWidth : 0f;
+                    float Edge(int k) => travel > 0f && hwA[k] - travel >= 1f ? travel + 0.1f : hwA[k] - edgeInset;
+                    Line(M.White, -Edge(k0), -Edge(k1), 0.15f);
+                    Line(M.White, Edge(k0), Edge(k1), 0.15f);
                     float inner = divided ? MedianHalf + 0.25f : 0f;
-                    if (divided) { Line(M.Yellow, -inner, 0.15f); Line(M.Yellow, inner, 0.15f); }
-                    else if (d.cls != "MT" || lod == 0) { Line(M.Yellow, -0.12f, 0.11f); Line(M.Yellow, 0.12f, 0.11f); }
+                    if (divided) { Line(M.Yellow, -inner, -inner, 0.15f); Line(M.Yellow, inner, inner, 0.15f); }
+                    else if (d.cls != "MT" || lod == 0) { Line(M.Yellow, -0.12f, -0.12f, 0.11f); Line(M.Yellow, 0.12f, 0.12f, 0.11f); }
                     if (lanesPerDir > 1 && lod == 0 && dash)
-                    {
-                        float laneW = (hw - inner - edgeInset) / lanesPerDir;
-                        for (int q = 1; q < lanesPerDir; q++) { Line(M.White, inner + laneW * q, 0.12f); Line(M.White, -(inner + laneW * q), 0.12f); }
-                    }
+                        for (int q = 1; q < lanesPerDir; q++)
+                        {
+                            float l0 = travel > 0f ? road.LaneWidth * q : inner + (hwA[k0] - inner - edgeInset) / lanesPerDir * q;
+                            float l1 = travel > 0f ? road.LaneWidth * q : inner + (hwA[k1] - inner - edgeInset) / lanesPerDir * q;
+                            Line(M.White, l0, l1, 0.12f); Line(M.White, -l0, -l1, 0.12f);
+                        }
                 }
             }
         }

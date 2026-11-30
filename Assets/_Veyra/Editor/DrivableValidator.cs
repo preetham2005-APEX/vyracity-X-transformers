@@ -89,7 +89,10 @@ namespace VeyraCity.EditorTools
                                 if (d2 < bd) { bd = d2; hint = k; }
                             }
                         }
-                        c.z += RoadProfileEaser.Delta(wi, wpath.Project(u, ref hint, 40));
+                        float station = wpath.Project(u, ref hint, 40);
+                        c.z += RoadProfileEaser.Delta(wi, station);
+                        var wr = VeyraCity.World.WorldData.Roads[wi];
+                        if (wr.Widened) half = wr.HalfWidthAt(station) - 0.75f;   // RD3: the width in force on a widened road
                     }
                     var dir = new Vector2(b.x - a.x, b.y - a.y);
                     if (dir.sqrMagnitude < 1e-6f) continue;

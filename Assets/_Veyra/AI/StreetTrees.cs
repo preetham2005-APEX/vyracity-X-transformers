@@ -81,7 +81,7 @@ namespace VeyraCity.AI
                     {
                         var rng = new System.Random(r * 4099 + k * 17 + side);
                         if (rng.NextDouble() < 0.15) continue;   // a few gaps (driveways, shop fronts)
-                        var pos = p + right * side * (road.HalfWidth + 2.4f);
+                        var pos = p + right * side * (road.HalfWidthAt(s) + 2.4f);   // RD3: the kerb here
                         if (NearOtherRoad(pos, t, r)) continue;
                         if (!Ground(pos, out var ground)) continue;
                         float scale = 0.8f + (float)rng.NextDouble() * 0.45f;
