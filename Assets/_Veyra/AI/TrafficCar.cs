@@ -461,10 +461,20 @@ namespace VeyraCity.AI
             if (rolling == null) rolling = GetComponent<RollingBody>();
             projHint = road.Path.SegmentAt(s);
             rb.isKinematic = false;
-            rb.linearVelocity = Forward * speed;
+            // T4 (BUG-193): the lane speed along the ground under the car, not along the follower's pitch: a follower pitched off the
+            // surface on a junction curve handed the body a vertical speed that drove it into its springs (R_STREETS: 0.059 / 0.110 m)
+            var n = Physics.Raycast(rb.position + Vector3.up * 2f, Vector3.down, out var gh, 4f, VeyraCity.Core.VeyraLayers.WorldMask, QueryTriggerInteraction.Ignore) ? gh.normal : Vector3.up;
+            rb.linearVelocity = PromotionVelocity(Forward, speed, n);
             rb.angularVelocity = Vector3.zero;
             if (rolling != null) rolling.Brake = 0f;
             dynamic = true;
+        }
+
+        /// <summary>T4 (BUG-193): a promoted car's starting velocity: its lane speed along the ground plane (normal n) in its heading.</summary>
+        public static Vector3 PromotionVelocity(Vector3 forward, float speed, Vector3 n)
+        {
+            var along = Vector3.ProjectOnPlane(forward, n);
+            return along.sqrMagnitude > 1e-6f ? along.normalized * speed : forward * speed;
         }
 
         /// <summary>P5: back to a kinematic lane follower where it stands (far from every driven car and undisturbed).</summary>

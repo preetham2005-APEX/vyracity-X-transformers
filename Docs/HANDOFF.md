@@ -50,16 +50,22 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   99.95 %; **all three routes pass every rule** (BUG-052's H2 spawn included), also with the road damper at 3 m/s (BUG-187). Residuals
   BUG-192 (A27, A5 short junction gaps) and BUG-193 (one promotion settle of 0.059 m). Evidence `Logs/T3/`, `Screenshots/2026-11-30_T3/`.
 
+- **LANES committed** (2026-12-01, 23c857a6f): the heavy slot, the combat worktree `D:\VeyraCity-combat` (`feature/combat-2b`; proved
+  with EditMode 211/211, a build and a combat playtest), the board `D:\VeyraCoord\BOARD.md`. **T4 stage 1 (D5 Westhaven) committed**
+  (2026-12-01; PROJECT_STATUS row "T4 stage 1"): profile v2 (D1 + D5), every check passed, D5's streets now drivable with traffic
+  (39 / 46 km/h, were queued at 5 / 3); BUG-193 fixed in code (`TrafficCar.PromotionVelocity`). Evidence `Logs/RD4/d5/`,
+  `Screenshots/2026-11-30_RD4/`.
+
 ## Next
 - **LANES (the user's request, 2026-12-01):** two Claude Code sessions in parallel. This one ("veyra-world", `D:\VeyraCity`,
   `feature/vehicle-combat`) keeps the world cards and integrates; "veyra-combat" works in the worktree `D:\VeyraCity-combat`
   (`feature/combat-2b`) on T5 and T6. One heavy process (Unity, build, game) at a time across both: `Tools/heavy_slot.ps1`.
   Coordination: `D:\VeyraCoord\BOARD.md`. Then T4 (D5 rollout, then the rest) here; T7 after T5 and T6 are merged.
-- **Rollout (T4):** in `Resources/World/RoadWidthProfile.asset` empty `Districts` (or add the next district) and bump
-  `Version`; then `Logs\RD3\run.ps1 -Stage derive`, `-Stage chain`, `-Stage check`, and `Logs\RD3\game.ps1 -Stage tests`, `build`,
-  `routes`, `after` (copy the scripts to `Logs/RD4/` and change the folders). The scope (`-veyraRoadScope`) follows the widened
-  roads by itself. Expected keeps: H2/H3/H4 structures and walls, the D5 grid where buildings stand within 4 m of a 13.5 m kerb.
-  A15 (RU) is a closed loop: the deriver skips closed roads (no taper across the seam yet).
+- **T4 stage 2 (the rest of the city):** in `Resources/World/RoadWidthProfile.asset` empty `Districts` (= the whole city) and set
+  `Version` 3; then the stage-1 pipeline with a new folder: `Logs\RD4\d5_all.ps1` copied as `rest_all.ps1` (derive, chain, check,
+  build, regress, streets, after looks, combat, EditMode, PlayMode; `Logs\RD4\run.ps1 -Stage look|combat|derive|chain|check` and
+  `Logs\QA\run.ps1` underneath). The scope (`-veyraRoadScope`) follows the widened roads by itself. Expected keeps: H2/H3/H4 structures
+  and walls; MW / EX / SV keep their widths. A15 (RU) is a closed loop the deriver skips: it keeps 7 m (documented, no seam taper).
 - Deferred S2 (below), then the polish items: bigger hit ticks, bonnet eye vs convex hulls, camera collision vs kinematic bodies,
   crash-damage tuning for human play (the autopilot wrecked itself at Δv 10-23 m/s in CB11), enemies that fight back (BUG-181).
 

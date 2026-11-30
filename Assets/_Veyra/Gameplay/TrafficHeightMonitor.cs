@@ -40,6 +40,11 @@ namespace VeyraCity.Gameplay
         int noGround, promotions, badDrops, crashCount, crashA1;
         float worstDrop;
         long lifeSamples; double sumLive, sum150, sumParked, sumParked100; int oncoming;
+        // T4: every parked car once, its inner side against its road's edge line
+        readonly HashSet<GameObject> parkedChecked = new HashSet<GameObject>();
+        StreamWriter parkedLog;
+        int parkedWidened, parkedInside, parkedOther;
+        float parkedWorst;
 
         void Start()
         {
@@ -52,6 +57,8 @@ namespace VeyraCity.Gameplay
             promos.WriteLine("t,car,gap_at_promotion,smallest_gap_after,drop_m,settled_gap_m,model,x,z");
             crashes = new StreamWriter(Path.Combine(Dir, "crashes.csv"));
             crashes.WriteLine("t,car,x,y,z,road,s,reason");
+            parkedLog = new StreamWriter(Path.Combine(Dir, "parked_edge.csv"));
+            parkedLog.WriteLine("t,road,s,lateral_m,inner_side_m,edge_line_m,margin_m,widened,x,z");
             t0 = Time.time;
             Debug.Log($"[TrafficHeight] logging to {Dir}");
         }
@@ -134,10 +141,11 @@ namespace VeyraCity.Gameplay
                         if (go == null) continue;
                         park++;
                         if ((go.transform.position - pp).sqrMagnitude < 100f * 100f) park100++;
+                        if (parkedChecked.Add(go)) CheckParked(go, t);
                     }
                 lifeSamples++; sumLive += cars.Count; sum150 += n150; sumParked += park; sumParked100 += park100;
                 life.WriteLine($"{t.ToString("0", Inv)},{cars.Count},{n150},{oncoming},{park},{park100},{(Time.unscaledDeltaTime * 1000f).ToString("0.0", Inv)}");
-                heights.Flush(); life.Flush(); promos.Flush(); crashes.Flush();
+                heights.Flush(); life.Flush(); promos.Flush(); crashes.Flush(); parkedLog.Flush();
                 WriteSummary(t);
             }
         }
@@ -160,6 +168,26 @@ namespace VeyraCity.Gameplay
             float best = float.MaxValue;
             for (int i = 0; i < n; i++) { float d = Mathf.Abs(hits[i].point.y - p.y); if (d < best) { best = d; y = hits[i].point.y; groundHit = hits[i].collider; } }
             return best < float.MaxValue;
+        }
+
+        /// <summary>
+        /// T4: a parked car's inner side (a 1.9 m car, as <see cref="ParkedCars"/> places it) against the edge line RoadRenderBuilder
+        /// paints: just outside the outer travel lane on a widened undivided road, 0.35 m inside the kerb on the others (0.15 m wide).
+        /// </summary>
+        void CheckParked(GameObject go, float t)
+        {
+            var p = go.transform.position;
+            if (!WorldData.NearestRoad(p, 15f, out var rh)) return;
+            var road = WorldData.Roads[rh.Road];
+            float hw = road.HalfWidthAt(rh.S), inner = rh.Distance - 0.95f;
+            bool widened = road.Widened && !road.Divided;
+            float travel = widened ? Mathf.Max(1, road.Data.lanes) * road.LaneWidth : 0f;
+            float edge = (widened && hw - travel >= 1f ? travel + 0.1f : hw - 0.35f) + 0.075f;   // the line's outer side
+            float margin = inner - edge;
+            if (widened) { parkedWidened++; if (margin < 0f) { parkedInside++; parkedWorst = Mathf.Min(parkedWorst, margin); } }
+            else parkedOther++;
+            parkedLog.WriteLine($"{t.ToString("0", Inv)},{road.Data.id},{rh.S.ToString("0", Inv)},{rh.Distance.ToString("0.00", Inv)},{inner.ToString("0.00", Inv)}," +
+                                $"{edge.ToString("0.00", Inv)},{margin.ToString("0.00", Inv)},{(widened ? 1 : 0)},{p.x.ToString("0", Inv)},{p.z.ToString("0", Inv)}");
         }
 
         void LogCrash(TrafficCar c, float t)
@@ -192,6 +220,9 @@ namespace VeyraCity.Gameplay
             sb.AppendLine($"promotions {promotions}, worst drop {worstDrop:0.000} m, drops over 0.05 m {badDrops}");
             sb.AppendLine($"traffic crashes {crashCount}, of them on A1 s 1560-1640: {crashA1}");
             pass &= badDrops == 0 && crashA1 == 0;
+            sb.AppendLine($"parked cars (T4): {parkedWidened} on widened roads, {parkedInside} with the inner side over the edge line (worst {parkedWorst:0.00} m); " +
+                          $"{parkedOther} on roads not widened yet (their edge line is at the kerb)");
+            pass &= parkedInside == 0;
             float minutes = Mathf.Max(1f / 60f, t / 60f);
             if (lifeSamples > 0)
                 sb.AppendLine($"street life (averages over {lifeSamples} s): live traffic {sumLive / lifeSamples:0.0}, traffic within 150 m {sum150 / lifeSamples:0.0}, " +
@@ -204,7 +235,7 @@ namespace VeyraCity.Gameplay
         {
             if (heights == null) return;
             WriteSummary(Time.time - t0);
-            heights.Dispose(); life.Dispose(); promos.Dispose(); crashes.Dispose();
+            heights.Dispose(); life.Dispose(); promos.Dispose(); crashes.Dispose(); parkedLog.Dispose();
             heights = null;
         }
     }

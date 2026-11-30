@@ -144,5 +144,29 @@ namespace VeyraCity.Tests
             Assert.Less(turned, 1.3f * expected, "and no faster than the arc");
             Assert.Less(slip, 0.3f, "on its tyres: the rear axle does not slide sideways");
         }
+
+        /// <summary>
+        /// T4 (BUG-193): a traffic car promoted to a dynamic body keeps its lane speed along the ground, so its springs take no hit. A
+        /// follower pitched 8 % off the surface handed the body a vertical speed that sank it well past the street-life test's 5 cm.
+        /// </summary>
+        [Test]
+        public void APromotedCar_SettlesWithoutSinkingIntoItsSprings()
+        {
+            float Lowest(Vector3 v)
+            {
+                car.transform.SetPositionAndRotation(new Vector3(0f, 0.02f, 0f), Quaternion.identity);   // the follower's 2 cm lift
+                rb.position = car.transform.position; rb.rotation = Quaternion.identity;
+                rb.linearVelocity = v; rb.angularVelocity = Vector3.zero;
+                Physics.SyncTransforms();
+                float low = 1f;
+                for (int i = 0; i < 150; i++) { rolling.Step(0.01f); Physics.Simulate(0.01f); low = Mathf.Min(low, car.transform.position.y); }
+                return low;
+            }
+            var pitched = new Vector3(0f, -0.08f, 1f).normalized;
+            float raw = 0.02f - Lowest(pitched * 15f), along = 0.02f - Lowest(TrafficCar.PromotionVelocity(pitched, 15f, Vector3.up));
+            Debug.Log($"[T4] promotion at 15 m/s, follower pitched 8 %: drop {raw:0.000} m with its own velocity, {along:0.000} m along the ground");
+            Assert.Greater(raw, 0.05f, "the follower's pitched velocity drives the body into its springs (the bug)");
+            Assert.Less(along, 0.05f, "along the ground it settles within the street-life test's 5 cm");
+        }
     }
 }
