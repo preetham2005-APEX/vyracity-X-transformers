@@ -57,5 +57,6 @@ Not counted (spawned at run time, positions from the placement CSVs): street fur
 - **Not measured:** street furniture, trees, signals and parked cars are spawned at run time from the placement CSVs, which stay as they
   are; a rebuild needs them pushed outward at spawn by their road's width change. Lamps and props baked into the scene
   (`World/PropColliders`) were measured.
-- **Decision needed before any rebuild** (BUG-183): which widths to build; the rebuild (drive surface, markings, sidewalks, placement
-  offsets) is its own card in a later session.
+- **Decision (2026-11-30, BUG-183): the user approved the recommended widths:** MW 32, EX 24, HW 22, AR 22, CO 13.5, SV 12, MT 9.5,
+  RU 9, GR 7 m (RW stays 45). The rebuild (derived width override, drive surface, markings, sidewalks, placement offsets) is the next
+  session's job; the plan and the stretches that need care are in `Docs/HANDOFF.md`.

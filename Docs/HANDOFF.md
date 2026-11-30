@@ -29,12 +29,20 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   `Screenshots/2026-11-30_CAMQ/`. Polish left: bigger hit ticks; bonnet eye high over convex hulls; camera collision vs kinematic bodies.
 
 - **S5 committed** (2026-11-30): RD1 audit `Editor/RoadCorridorAudit.cs` (16,556 samples, `Logs/RD1/`) and the RD2 proposal
-  `Docs/RD2_WIDTH_PROPOSAL.md` (`Tools/rd2_width_proposal.py`). Re-run: `powershell -ExecutionPolicy Bypass -File Logs\RD1\run.ps1`
+  `Docs/RD2_WIDTH_PROPOSAL.md` (`Tools/rd2_width_proposal.py`), approved by the user the same day. Re-run: `powershell -ExecutionPolicy Bypass -File Logs\RD1\run.ps1`
   (loads the whole city: alone, ≥ 6 GB free), then `python Tools/rd2_width_proposal.py` from Git Bash (PowerShell has no `python`).
 
 ## Next
-- **Waiting for the user:** which road widths to build (RD2 table). The rebuild (drive surface, markings, sidewalks, spawn offsets for
-  CSV-placed props) is its own card, never through `CityBuilder.Build`.
+- **Road widening, next session** (the user approved the recommended RD2 widths on 2026-11-30): HW 18→22, AR 20→22, CO 11→13.5,
+  MT 7.5→9.5, RU 7→9, GR 5.5→7 m; MW 32, EX 24, SV 12 and RW 45 stay. Plan from the brief (§2 S5): a `RoadWidthProfile` asset and
+  `Data/Derived/road_widths.json` applied by `WorldData` (`roads.json` stays as it is), runtime lane consumers through
+  `RoadPath.LaneOffset`, then `RoadRenderBuilder` → `DriveSurface` → `ShoulderSurface` → `RoadDecalBuilder` → `PropRoadClear` →
+  `CellDistributor`, piloted on one district first; never `CityBuilder.Build`.
+- **Where the new edge reaches something** (`Logs/RD1/corridor_report.csv`, 10 m samples): CO 765 (727 of them baked kerbside props
+  0.6-0.7 m behind today's kerb, which `PropRoadClear` must move), AR 113 (60 props, 24 city meshes, 15 water), HW 79 (62 city meshes
+  at today's edge on H2, H3, H4: keep today's width on those sections), MT 8 (terrain), RU 6 (water), GR 0. The audit counted those
+  props as fixed, so CO's cap (13.5 m against the 14 m target) is partly set by props the rebuild moves. Runtime props (furniture,
+  trees, signals, parked cars, placed from the CSVs) must move outward at spawn by their road's width change.
 - Deferred S2 (below), then the polish items: bigger hit ticks, bonnet eye vs convex hulls, camera collision vs kinematic bodies,
   crash-damage tuning for human play (the autopilot wrecked itself at Δv 10-23 m/s in CB11), enemies that fight back (BUG-181).
 
