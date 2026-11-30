@@ -152,7 +152,8 @@ namespace VeyraCity.EditorTools
             var hits = new List<WorldData.RoadHit>();
             var ray = new RaycastHit[8];
             var log = new StringBuilder("to_x,to_y,to_z,to_yaw,from_x,from_y,from_z,from_yaw,prototype\n");
-            int restored = 0, moved = 0, snapped = 0;
+            int restored = 0, moved = 0, snapped = 0, regrounded = 0;
+            var designHints = new Dictionary<int, int>();
             foreach (var cell in ipr.Cells)
             {
                 if (cell.Placements == null || cell.Prototype < 0 || cell.Prototype >= ipr.Prototypes.Length) continue;
@@ -191,13 +192,46 @@ namespace VeyraCity.EditorTools
                         bounds.Encapsulate(np);
                         moved++;
                     }
+                    else if (DriveSurface.Changed.Count > 0 && BesideChanged(hits, designHints, out float roadY))
+                    {
+                        // T3: the road beside it moved (a junction blend lifted or lowered it): the prop stands on whatever is under it now,
+                        // the topmost surface up to 1 m above that road (never a deck high above)
+                        float top = Mathf.Max(q.y, roadY) + 1f, bottom = Mathf.Min(q.y, roadY) - 2f, best = float.NegativeInfinity;
+                        int n = Physics.RaycastNonAlloc(new Vector3(pos.x, top, pos.z), Vector3.down, ray, top - bottom, VeyraLayers.WorldMask, QueryTriggerInteraction.Ignore);
+                        for (int k = 0; k < n; k++)
+                            if ((props == null || !ray[k].collider.transform.IsChildOf(props)) && ray[k].point.y > best) best = ray[k].point.y;
+                        if (!float.IsNegativeInfinity(best) && Mathf.Abs(best - q.y) > 0.05f)
+                        {
+                            var to = new Vector4(q.x, best, q.z, q.w);
+                            log.Append(to.x.ToString("R", inv)).Append(',').Append(to.y.ToString("R", inv)).Append(',').Append(to.z.ToString("R", inv)).Append(',').Append(to.w.ToString("R", inv)).Append(',')
+                               .Append(q.x.ToString("R", inv)).Append(',').Append(q.y.ToString("R", inv)).Append(',').Append(q.z.ToString("R", inv)).Append(',').Append(q.w.ToString("R", inv)).Append(',')
+                               .Append(ipr.Prototypes[cell.Prototype].Name).Append('\n');
+                            bounds.Encapsulate(new Vector3(q.x, best, q.z));
+                            q = to;
+                            regrounded++;
+                        }
+                    }
                     cell.Placements[i] = q;
                 }
                 cell.Bounds = bounds;
             }
             File.WriteAllText(MovesPath, log.ToString());
             UnityEditor.AssetDatabase.ImportAsset(MovesPath);
-            return $"RD3 kerbside props moved out with their widened road {moved} (based on a surface {snapped}; previous moves undone first {restored}; list {MovesPath})";
+            return $"RD3 kerbside props moved out with their widened road {moved} (based on a surface {snapped}; previous moves undone first {restored}; list {MovesPath}); T3 props stood on the surface beside a moved drive surface {regrounded}";
+        }
+
+        /// <summary>T3: a road among <paramref name="hits"/> whose drive-surface chunk there moved in this run's rebuild, and its designed height.</summary>
+        static bool BesideChanged(List<WorldData.RoadHit> hits, Dictionary<int, int> designHints, out float roadY)
+        {
+            roadY = 0f;
+            foreach (var h in hits)
+            {
+                if (!DriveSurface.Changed.Contains((h.Road, Mathf.FloorToInt(h.S / RoadWidthDeriver.ChunkM)))) continue;
+                designHints.Clear();
+                roadY = DriveSurface.DesignHeight(h.Road, h.S, h.Point, designHints);
+                if (!float.IsNaN(roadY)) return true;
+            }
+            return false;
         }
     }
 }

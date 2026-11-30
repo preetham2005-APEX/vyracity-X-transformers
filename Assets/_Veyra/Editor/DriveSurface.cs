@@ -8,6 +8,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using VeyraCity.VehiclePhysics;
 using VeyraCity.World;
+using VeyraCity.World.Data;
 
 namespace VeyraCity.EditorTools
 {
@@ -43,7 +44,16 @@ namespace VeyraCity.EditorTools
         static List<int>[] winners;
         /// <summary>Per (weaker road, stronger road): where the weaker road's centre line lies inside the stronger carriageway
         /// at a similar height, the offset to the stronger surface there, and the nearest such sample before/after each sample.</summary>
-        sealed class Junction { public bool[] Inside; public float[] Offset; public int[] Prev, Next; }
+        sealed class Junction { public bool[] Inside; public float[] Offset; public int[] Prev, Next; public BlendShape[] Up, Down; }
+
+        /// <summary>T3: a junction blend: the offset to r's own profile leaves the box at O with slope M, moves its slope to P at the
+        /// grade-change limit (by D1), holds P (to D2), returns to 0 at the same rate and arrives flat at L. P is NaN for the cubic fallback.</summary>
+        public struct BlendShape { public float O, M, P, D1, D2, L; }
+        /// <summary>T3: grade change allowed along a blend, per metre (1.2 % per 4 m).</summary>
+        public const float MaxGradeChange = 0.012f / 4f;
+        /// <summary>T3: the drive-surface chunks (road, chunk) whose vertices changed in the last <see cref="Build"/> (they drive the scope).</summary>
+        public static readonly HashSet<(int road, int chunk)> Changed = new HashSet<(int, int)>();
+        static HashSet<(int road, int partner)> rawOnly = new HashSet<(int, int)>();
         static Dictionary<(int, int), Junction> junctions;
 
         [MenuItem("Veyra/Physics/Build Drive Surface (BUG-108)")]
@@ -121,6 +131,33 @@ namespace VeyraCity.EditorTools
             Physics.SyncTransforms();
             Directory.CreateDirectory(MeshDir);
 
+            Changed.Clear();   // filled by BuildRibbons; the later chain steps read it (PrepareDesign, for the validators, leaves it alone)
+            float maxBlend = ComputeProfiles(out int junctionPairs);
+
+            // 3. collision ribbons
+            BuildRibbons(world, log, maxBlend, junctionPairs, restored, out var root, out var keepMeshes);
+
+            // 4. clip road colliders inside carriageways
+            log.Append(ClipColliders(world.transform, root, keepMeshes));
+
+            // 5. terrain inside carriageways
+            if (RoadWidthDeriver.Scope != null) RoadWidthDeriver.Scope.UnionWith(Changed);   // T3: the chunks whose surface moved
+            log.Append(CarveTerrain(world.transform));
+
+            foreach (var f in Directory.GetFiles(MeshDir, "*.asset"))
+                if (!keepMeshes.Contains(Path.GetFileNameWithoutExtension(f))) AssetDatabase.DeleteAsset(f.Replace('\\', '/'));
+            AssetDatabase.SaveAssets();
+            return log.ToString();
+        }
+
+        /// <summary>
+        /// Steps 1-2 of <see cref="Build"/>: junction partners, junction profiles with their blend lengths, and every road's centre heights
+        /// (the designed drive surface). Touches no scene object; <see cref="DesignHeight"/> reads the result (T3: the validator).
+        /// </summary>
+        static float ComputeProfiles(out int junctionPairs)
+        {
+            WorldData.EnsureLoaded();
+            RoadProfileEaser.Reset();
             var roads = WorldData.Roads;
             int n = roads.Count;
             order = Enumerable.Range(0, n).Where(r => roads[r].Data.cls != "RW")
@@ -130,12 +167,16 @@ namespace VeyraCity.EditorTools
             centre = new float[n][];
             winners = new List<int>[n];
 
-            // 1. junction partners: stronger roads whose carriageway this road's centre line enters at a similar height
+            // 1. junction partners: stronger roads whose carriageway this road's centre line enters at a similar height, eased or (T3) in
+            // the road data: easing a bridge approach lifted A1 4.3 m over D1-Y3200-0's at-grade crossing (BUG-190), which was then left
+            // as a wall across the side street
             var hits = new List<WorldData.RoadHit>();
-            int junctionPairs = 0;
+            junctionPairs = 0;
+            rawOnly = new HashSet<(int, int)>();
             foreach (int r in order)
             {
                 winners[r] = new List<int>();
+                var easedPartners = new HashSet<int>();
                 var path = roads[r].Path;
                 for (float s = 0f; s <= path.Length; s += Step)
                 {
@@ -144,15 +185,24 @@ namespace VeyraCity.EditorTools
                     p.y = own - Raise;
                     WorldData.RoadsAt(p, 0f, RawDy, hits); // raw-profile filter; the eased heights decide below
                     foreach (var h in hits)
-                        if (h.Road != r && position[h.Road] < position[r] && !winners[r].Contains(h.Road)
-                            && Mathf.Abs(Own(h.Road, h.S) - own) < BlendMax) winners[r].Add(h.Road);
+                    {
+                        if (h.Road == r || position[h.Road] >= position[r] || easedPartners.Contains(h.Road)) continue;
+                        bool eased = Mathf.Abs(Own(h.Road, h.S) - own) < BlendMax;
+                        bool raw = Mathf.Abs(Raw(h.Road, h.S) - Raw(r, s)) < BlendMax && OnGround(r, s) && OnGround(h.Road, h.S);
+                        if (!eased && !raw) continue;
+                        if (!winners[r].Contains(h.Road)) winners[r].Add(h.Road);
+                        if (eased) easedPartners.Add(h.Road);
+                    }
                 }
+                // a pair that meets at a similar eased height anywhere keeps the pre-T3 rule (eased heights only), so the raw test never
+                // pulls a raised approach down onto a road it passes over (T3 first build: A22 3 m, Corvo Tunnel 2.6 m)
+                foreach (int q in winners[r]) if (!easedPartners.Contains(q)) rawOnly.Add((r, q));
                 junctionPairs += winners[r].Count;
             }
 
             // 2. junction profiles and centre heights, strongest roads first (weaker roads blend towards them)
             float maxBlend = 0f;
-            junctions = new Dictionary<(int, int), Junction>();
+            junctions =new Dictionary<(int, int), Junction>();
             foreach (int r in order)
             {
                 var path = roads[r].Path;
@@ -169,7 +219,7 @@ namespace VeyraCity.EditorTools
                         if (Nearest(q, c, hints, out float sq, out float dist) && dist <= WorldData.Roads[q].HalfWidthAt(sq))
                         {
                             float off = Centre(q, sq) - Own(r, s);
-                            if (Mathf.Abs(off) < BlendMax) { j.Inside[k] = true; j.Offset[k] = off; }
+                            if (Mathf.Abs(off) < BlendMax || (rawOnly.Contains((r, q)) && Mathf.Abs(Raw(q, sq) - Raw(r, s)) < BlendMax && OnGround(r, s) && OnGround(q, sq))) { j.Inside[k] = true; j.Offset[k] = off; }
                         }
                     }
                     int last = -1;
@@ -178,6 +228,7 @@ namespace VeyraCity.EditorTools
                     for (int k = count - 1; k >= 0; k--) { if (j.Inside[k]) last = k; j.Next[k] = last; }
                     junctions[(r, q)] = j;
                 }
+                BlendLengths(r, count);
                 hints.Clear();
                 for (int k = 0; k < count; k++)
                 {
@@ -188,21 +239,199 @@ namespace VeyraCity.EditorTools
                     maxBlend = Mathf.Max(maxBlend, Mathf.Abs(h - own));
                 }
             }
+            return maxBlend;
+        }
 
-            // 3. collision ribbons
-            var root = new GameObject(RootName).transform;
+        static float Raw(int r, float s) => WorldData.Roads[r].Path.PositionAt(s).y;
+
+        /// <summary>
+        /// T3: the blend out of every junction box of road r (<see cref="PlanBlend"/>), within its room: to the next box along r (any
+        /// partner), shared with that box by the height each side has to recover, or to the road's end, and never onto a structure, so two
+        /// blends never overlap and switching between them is continuous.
+        /// </summary>
+        static void BlendLengths(int r, int count)
+        {
+            var road = WorldData.Roads[r];
+            float len = road.Path.Length;
+            float limit = RoadClasses.TryGet(road.Data.cls, out var info) ? info.MaxGrade : 0.1f;
+            var any = new bool[count];
+            var need = new float[count];   // the height a box asks r to recover there (its offset)
+            foreach (int q in winners[r])
+                if (junctions.TryGetValue((r, q), out var j))
+                    for (int k = 0; k < count; k++) if (j.Inside[k] && !any[k]) { any[k] = true; need[k] = Mathf.Abs(j.Offset[k]); }
+            foreach (int q in winners[r])
+            {
+                if (!junctions.TryGetValue((r, q), out var j)) continue;
+                j.Up = new BlendShape[count];
+                j.Down = new BlendShape[count];
+                for (int kb = 0; kb < count; kb++)
+                {
+                    if (!j.Inside[kb]) continue;
+                    for (int away = -1; away <= 1; away += 2)
+                    {
+                        int kOut = kb + away;
+                        if (kOut < 0 || kOut >= count || j.Inside[kOut]) continue;
+                        // room: to the next box along r, shared by the height each side recovers (a box level with r's profile leaves the
+                        // gap to the other: BUG-190's 4.3 m ramp had half of a 76 m gap), else to the road's end
+                        int kNext = kOut;
+                        while (kNext >= 0 && kNext < count && !any[kNext]) kNext += away;
+                        float O = j.Offset[kb], room;
+                        if (kNext >= 0 && kNext < count)
+                        {
+                            float both = Mathf.Abs(O) + need[kNext];
+                            float share = both < 0.05f ? 0.5f : Mathf.Clamp(Mathf.Abs(O) / both, 0.15f, 0.85f);
+                            room = share * Mathf.Abs(kNext - kb) * Step;
+                        }
+                        else room = Mathf.Abs((away > 0 ? count - 1 : 0) - kb) * Step;
+                        // the offset's slope at the box's edge: the box surface's grade (over up to 6 m of it) less the own profile's grade
+                        // fitted 10-40 m out; a single 2 m step read the profile's easing bumps as slopes (A4 s 686: a 0.26 m bump became an
+                        // 8 % drop off the A1 box, a crest the spawn left airborne)
+                        float sb = Mathf.Min(kb * Step, len);
+                        // a blend out of a box on the ground ends where a structure of r begins: a bridge deck or a tunnel cannot move
+                        // (A22's blend from its end junction ran 5.8 m under the Regent Street Bridge deck)
+                        if (OnGround(r, sb))
+                            for (int ks = kOut; ks >= 0 && ks < count; ks += away)
+                                if (!OnGround(r, Mathf.Min(ks * Step, len))) { room = Mathf.Min(room, Mathf.Abs(ks - kb) * Step); break; }
+                        float g = OwnGrade(r, sb, away, room);
+                        float m = Mathf.Clamp(BoxGrade(r, j, kb, away, g) - g, -0.15f, 0.15f);
+                        var shape = PlanBlend(O, m, g, limit, room);
+                        if (away > 0) j.Up[kb] = shape; else j.Down[kb] = shape;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// T3: the shortest Hermite blend (offset O and slope m at the box, 0 and flat at its end) within the class grade limit and the
+        /// grade-change limit; when no length meets the grade limit (a cubic leaving a flat box onto a steep approach overshoots the
+        /// approach's grade by about a third of the slope difference, at any length), the shortest that keeps the grade change: that
+        /// is what turns a crest or a sag into a smooth curve.
+        /// </summary>
+        public static float BlendLength(float O, float m, float ownGrade, float limit)
+        {
+            if (Mathf.Abs(O) < 1e-3f && Mathf.Abs(m) < 1e-4f) return 0f;
+            float smoothOnly = 0f;
+            for (float L = 6f; L <= 400f; L += 2f)
+            {
+                bool smooth = true, grade = true;
+                for (int i = 0; i <= 20; i++)
+                {
+                    float t = i / 20f;
+                    float f1 = (6f * t * t - 6f * t) * O / L + (3f * t * t - 4f * t + 1f) * m;
+                    float f2 = ((12f * t - 6f) * O / L + (6f * t - 4f) * m) / L;
+                    smooth &= Mathf.Abs(f2) <= MaxGradeChange;
+                    grade &= i == 0 || Mathf.Abs(ownGrade + f1) <= limit;   // at the box's edge the grade is the box's own
+                }
+                if (smooth && grade) return L;
+                if (smooth && smoothOnly == 0f) smoothOnly = L;
+            }
+            return smoothOnly > 0f ? smoothOnly : 400f;
+        }
+
+        public static float Hermite(float O, float m, float L, float d)
+        {
+            float t = Mathf.Clamp01(d / L), t2 = t * t, t3 = t2 * t;
+            return (2f * t3 - 3f * t2 + 1f) * O + (t3 - 2f * t2 + t) * L * m;
+        }
+
+        /// <summary>
+        /// T3: the blend out of a junction box. The offset to r's own profile leaves the box at O with slope m (the box's grade less r's
+        /// own grade there), moves its slope to a hold slope p at the grade-change limit (1.2 % per 4 m), holds p, and returns to 0 at the
+        /// same rate, arriving flat on r's own profile. Of the hold slopes whose blend fits the room (and 400 m), the one that keeps r's
+        /// grade (own + p) nearest the class limit (+0.5 %, the validator's tolerance), then the shortest: a cubic overshot the approach's
+        /// grade by a third of the slope difference at any length (H2: 13 % on a 9 % highway). When none fits (a short room), the
+        /// shortest smooth cubic (<see cref="BlendLength"/>), capped at the room, with P = NaN.
+        /// </summary>
+        public static BlendShape PlanBlend(float O, float m, float own, float limit, float room)
+        {
+            if (Mathf.Abs(O) < 1e-3f && Mathf.Abs(m) < 1e-4f) return default;
+            const float k = MaxGradeChange;
+            var best = default(BlendShape);
+            float bestExcess = float.MaxValue;
+            for (int i = -300; i <= 300; i++)
+            {
+                float p = i * 0.001f;
+                float d1 = Mathf.Abs(p - m) / k, d3 = Mathf.Abs(p) / k;
+                float rest = -O - 0.5f * (m + p) * d1 - 0.5f * p * d3;   // what the hold at p still has to recover
+                float h;
+                if (i == 0) { if (Mathf.Abs(rest) > 0.002f) continue; h = 0f; }
+                else { h = rest / p; if (h < 0f) continue; }
+                float L = d1 + h + d3;
+                if (L > room || L > 400f) continue;
+                float excess = Mathf.Max(0f, Mathf.Abs(own + p) - limit - 0.005f);
+                if (excess < bestExcess - 1e-6f || (excess <= bestExcess + 1e-6f && L < best.L))
+                {
+                    bestExcess = excess;
+                    best = new BlendShape { O = O, M = m, P = p, D1 = d1, D2 = d1 + h, L = L };
+                }
+            }
+            if (best.L > 0f) return best;
+            return new BlendShape { O = O, M = m, P = float.NaN, L = Mathf.Min(BlendLength(O, m, own, Mathf.Max(limit, Mathf.Abs(own) + 0.02f)), room) };
+        }
+
+        /// <summary>T3: the offset of blend b, d metres out of its box (0 from L on).</summary>
+        public static float BlendOffset(in BlendShape b, float d)
+        {
+            if (b.L <= 0f || d >= b.L) return 0f;
+            if (float.IsNaN(b.P)) return Hermite(b.O, b.M, b.L, d);
+            const float k = MaxGradeChange;
+            float s1 = Mathf.Sign(b.P - b.M), s3 = Mathf.Sign(b.P);
+            if (d <= b.D1) return b.O + b.M * d + 0.5f * s1 * k * d * d;
+            float o1 = b.O + b.M * b.D1 + 0.5f * s1 * k * b.D1 * b.D1;
+            if (d <= b.D2) return o1 + b.P * (d - b.D1);
+            float e = d - b.D2;
+            return o1 + b.P * (b.D2 - b.D1) + b.P * e - 0.5f * s3 * k * e * e;
+        }
+
+        /// <summary>T3: road r's own grade beyond a box (along the way out), the secant 10-40 m out: clear of easing bumps at the box's edge.</summary>
+        static float OwnGrade(int r, float sb, int away, float room)
+        {
+            float len = WorldData.Roads[r].Path.Length;
+            float d2 = Mathf.Clamp(room, 4f, 40f), d1 = Mathf.Min(10f, d2 * 0.25f);
+            float s1 = Mathf.Clamp(sb + away * d1, 0f, len), s2 = Mathf.Clamp(sb + away * d2, 0f, len);
+            float span = Mathf.Abs(s2 - s1);
+            return span < 1f ? 0f : (Own(r, s2) - Own(r, s1)) / span;
+        }
+
+        /// <summary>T3: the box surface's grade along r on the way out of box sample kb, over up to 6 m of the box; the own grade when the box is one sample.</summary>
+        static float BoxGrade(int r, Junction j, int kb, int away, float ownGrade)
+        {
+            int n = 0;
+            while (n < 3) { int k = kb - away * (n + 1); if (k < 0 || k >= j.Inside.Length || !j.Inside[k]) break; n++; }
+            if (n == 0) return ownGrade;
+            float len = WorldData.Roads[r].Path.Length;
+            int kk = kb - away * n;
+            float sb = Mathf.Min(kb * Step, len), sk = Mathf.Min(kk * Step, len);
+            float hb = Own(r, sb) + j.Offset[kb], hk = Own(r, sk) + j.Offset[kk];   // the stronger road's surface: no easing bumps
+            return Mathf.Clamp((hb - hk) / Mathf.Max(0.5f, Mathf.Abs(sb - sk)), -0.15f, 0.15f);
+        }
+
+        /// <summary>T3: the raw-data junction test applies on the ground only: over a bridge or in a tunnel the data's heights say nothing about a junction.</summary>
+        static bool OnGround(int r, float s) => WorldData.Roads[r].StructureAt(WorldData.Roads[r].Path.SegmentAt(s)) == StructureKind.None;
+
+        /// <summary>T3: the junction profiles without building anything (<see cref="DesignHeight"/>); the validator calls it once.</summary>
+        public static void PrepareDesign() => ComputeProfiles(out _);
+
+        /// <summary>T3: the designed drive-surface height of road r at station s, world point p (the same as the collider's vertices).</summary>
+        public static float DesignHeight(int r, float s, Vector3 p, Dictionary<int, int> hints) =>
+            centre != null && r < centre.Length && centre[r] != null ? Height(r, s, p, hints) : float.NaN;
+
+        static void BuildRibbons(GameObject world, StringBuilder log, float maxBlend, int junctionPairs, int restored, out Transform root, out HashSet<string> keepMeshes)
+        {
+            var roads = WorldData.Roads;
+            root = new GameObject(RootName).transform;
             root.SetParent(world.transform, false);
             root.gameObject.isStatic = true;
             var dry = AssetDatabase.LoadAssetAtPath<SurfaceDefinition>("Assets/_Veyra/Data/Surfaces/dry_asphalt.asset");
             var gravel = AssetDatabase.LoadAssetAtPath<SurfaceDefinition>("Assets/_Veyra/Data/Surfaces/gravel.asset");
             if (dry == null || gravel == null) throw new InvalidOperationException("Data/Surfaces dry_asphalt or gravel missing");
-            var keepMeshes = new HashSet<string>();
+            keepMeshes = new HashSet<string>();
             int chunks = 0; long tris = 0;
             foreach (int r in order)
             {
                 var road = roads[r];
                 var path = road.Path;
-                int rows = Mathf.FloorToInt(path.Length / Step) + 1;
+                int rows = Mathf.CeilToInt(path.Length / Step - 1e-3f) + 1;   // T3: the last row stands at the road's very end (s = length)
                 int cols = Mathf.Max(2, Mathf.CeilToInt(road.Data.width / ColumnSpacing)) + 1;
                 int perChunk = Mathf.RoundToInt(ChunkLength / Step);
                 var hints = new Dictionary<int, int>();
@@ -236,6 +465,7 @@ namespace VeyraCity.EditorTools
                             AddUp(v, t, cc, b, d);
                         }
                     string name = $"DS_{road.Data.id}_{chunk:D3}";
+                    if (Moved(name, v)) Changed.Add((r, chunk));
                     var mesh = SaveMesh(name, v, t);
                     keepMeshes.Add(name);
                     var go = new GameObject(name);
@@ -247,18 +477,18 @@ namespace VeyraCity.EditorTools
                     chunks++; tris += t.Count / 3;
                 }
             }
-            log.AppendLine($"roads {order.Length} (runways skipped), junction partners {junctionPairs}, drive-surface chunks {chunks}, triangles {tris:N0}; largest junction blend {maxBlend:F2} m; colliders restored first {restored}");
+            log.AppendLine($"roads {order.Length} (runways skipped), junction partners {junctionPairs} ({rawOnly.Count} at grade in the data only, T3: {string.Join(", ", rawOnly.Select(p => roads[p.road].Data.id + " onto " + roads[p.partner].Data.id))}), drive-surface chunks {chunks} ({Changed.Count} changed), triangles {tris:N0}; largest junction blend {maxBlend:F2} m; colliders restored first {restored}");
+        }
 
-            // 4. clip road colliders inside carriageways
-            log.Append(ClipColliders(world.transform, root, keepMeshes));
-
-            // 5. terrain inside carriageways
-            log.Append(CarveTerrain(world.transform));
-
-            foreach (var f in Directory.GetFiles(MeshDir, "*.asset"))
-                if (!keepMeshes.Contains(Path.GetFileNameWithoutExtension(f))) AssetDatabase.DeleteAsset(f.Replace('\\', '/'));
-            AssetDatabase.SaveAssets();
-            return log.ToString();
+        /// <summary>T3: whether a drive-surface chunk's vertices differ (more than 5 mm, or in count) from the saved mesh of that name.</summary>
+        static bool Moved(string name, List<Vector3> v)
+        {
+            var old = AssetDatabase.LoadAssetAtPath<Mesh>($"{MeshDir}/{name}.asset");
+            if (old == null) return true;
+            var ov = old.vertices;
+            if (ov.Length != v.Count) return true;
+            for (int i = 0; i < ov.Length; i++) if ((ov[i] - v[i]).sqrMagnitude > 0.005f * 0.005f) return true;
+            return false;
         }
 
         /// <summary>Adds the triangle facing up (wheel rays do not hit back faces), whatever a kink in the centre line did to the rows.</summary>
@@ -280,33 +510,36 @@ namespace VeyraCity.EditorTools
 
         /// <summary>
         /// Drive-surface height of road r at station s, world point p, continuous everywhere: (1) where r's centre line lies
-        /// inside a stronger road's carriageway (a junction) r takes the offset to that surface, ramped out along r over
-        /// L = |offset| / 2.5 % (6–80 m, smoothstep), so a road that leaves another slowly (H2's start) is not pinned to it;
+        /// inside a stronger road's carriageway (a junction) r takes the offset to that surface, and (T3) leaves it on a blend that starts
+        /// with the box's grade and ends flat on r's own profile (<see cref="PlanBlend"/>, planned per box edge in <see cref="BlendLengths"/>);
         /// (2) points at or beside the stronger carriageway then blend to its surface at that very point by their own distance
         /// from it (full inside, none 10 m out; faded where the two differ by 1–2 m), so the two surfaces meet without a seam.
         /// </summary>
         static float Height(int r, float s, Vector3 p, Dictionary<int, int> hints)
         {
             float own = Own(r, s);
-            // 1. along-road profile: junction offsets on r's centre line, ramped out along r
-            float rampW = 0f, ramp = own;
+            // 1. along-road profile: junction offsets on r's centre line, then (T3) a grade-continuous blend out of the nearest box:
+            // it leaves the box with the stronger road's height and slope and arrives on r's own profile with r's own slope, within the
+            // class grade and 1.2 %/4 m grade-change limits (BlendLengths); a height-only smoothstep left a crest or a sag at the box's edge
+            // (A1 onto R1, BUG-187; H2, BUG-052)
+            float ramp = own, nearest = float.MaxValue;
             int k = Mathf.Clamp(Mathf.RoundToInt(s / Step), 0, centre[r] != null ? centre[r].Length - 1 : int.MaxValue);
             foreach (int q in winners[r])
             {
                 if (!junctions.TryGetValue((r, q), out var j)) continue;
                 int kk = Mathf.Min(k, j.Inside.Length - 1);
-                if (j.Inside[kk]) { rampW = 1f; ramp = own + j.Offset[kk]; break; }
-                int kb = -1;
-                if (j.Prev[kk] >= 0) kb = j.Prev[kk];
-                if (j.Next[kk] >= 0 && (kb < 0 || j.Next[kk] - kk < kk - kb)) kb = j.Next[kk];
-                if (kb < 0) continue;
-                float O = j.Offset[kb];
-                float L = Mathf.Clamp(Mathf.Abs(O) / 0.025f, 6f, 80f);
-                float d = Mathf.Abs(kk - kb) * Step;
-                if (d >= L) continue;
-                float u = 1f - d / L;
-                float w = u * u * (3f - 2f * u);
-                if (w > rampW) { rampW = w; ramp = own + O * w; }
+                if (j.Inside[kk]) { ramp = own + j.Offset[kk]; nearest = 0f; break; }
+                for (int side = 0; side < 2; side++)
+                {
+                    int kb = side == 0 ? j.Prev[kk] : j.Next[kk];
+                    if (kb < 0 || j.Up == null) continue;
+                    int away = kk > kb ? 1 : -1;
+                    var b = away > 0 ? j.Up[kb] : j.Down[kb];
+                    float d = Mathf.Abs(kk - kb) * Step;
+                    if (b.L <= 0f || d >= b.L || d >= nearest) continue;
+                    nearest = d;
+                    ramp = own + BlendOffset(b, d);
+                }
             }
             // 2. at and beside a stronger carriageway, its surface at this very point (not at r's centre), blended by this
             // point's distance from that carriageway (full inside, none 10 m out) and faded where the two differ by 1-2 m, so
@@ -450,7 +683,9 @@ namespace VeyraCity.EditorTools
                 if (WorldData.Roads[h.Road].Divided && h.Distance < MedianHalf) continue;
                 float surface = Centre(h.Road, h.S);
                 float lo = steep ? surface - ClipBelow : surface + Proud;
-                if (p.y > lo && p.y < surface + ClipAbove) return true;
+                // T3: also the road's own old collider at its eased height where a junction blend took the surface more than 2.5 m below
+                // it (H2 s 36-60: a 2.7 m ceiling the spawn and the validator took for the road)
+                if (p.y > lo && (p.y < surface + ClipAbove || Mathf.Abs(p.y - Own(h.Road, h.S)) < 0.3f)) return true;
             }
             return false;
         }

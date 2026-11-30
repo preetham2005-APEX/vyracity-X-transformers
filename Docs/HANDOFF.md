@@ -43,12 +43,18 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   D1-Y3200-0 at A1, for T3). T1b: `StreetLifeProfile` halves traffic and parked cars at the default; "Parked cars" setting. T2: the
   "flaky" PlayMode run never started; scripts wait for the last Unity to close (5/5 passes). Evidence `Logs/T1/`, `Logs/T1b/`, `Logs/T2/`.
 
+- **Session 2B, T3 committed** (2026-12-01; PROJECT_STATUS row "T3"): grade-continuous junction blends. `DriveSurface.PlanBlend` plans each
+  blend out of a junction box (box grade at the edge, grade change at 1.2 %/4 m, the smallest overshoot that fits, flat onto the road's own
+  profile; room shared between neighbouring boxes, never onto a bridge or tunnel); at-grade-in-the-data partners join (BUG-190's side street
+  now ramps up to A1); shoulders see other drive surfaces at junction mouths; validators judge the designed surface. Validate Drivable
+  99.95 %; **all three routes pass every rule** (BUG-052's H2 spawn included), also with the road damper at 3 m/s (BUG-187). Residuals
+  BUG-192 (A27, A5 short junction gaps) and BUG-193 (one promotion settle of 0.059 m). Evidence `Logs/T3/`, `Screenshots/2026-11-30_T3/`.
+
 ## Next
-- **T3 (session 2B brief): grade-continuous junction blends** in `DriveSurface.Height` (BUG-187 crest on A1 s 2041-2066, BUG-052 sag on H2
-  s 0-40, the 37 road-end samples RD3 left), plus BUG-190's D1-Y3200-0 / A1 embankment (s 786-816: the side street meets A1's eased
-  approach 4.3 m lower; ramp the side street up within grade limits, or make it an underpass: decide in T3 with evidence). Note for the
-  99.5 % target: Validate Drivable's "off profile" compares with each road's own eased profile, so every intended junction blend counts
-  against it; report both that and a check against the designed surface (with blends). Then T4 (D5 rollout), T5, T6, T7.
+- **LANES (the user's request, 2026-12-01):** two Claude Code sessions in parallel. This one ("veyra-world", `D:\VeyraCity`,
+  `feature/vehicle-combat`) keeps the world cards and integrates; "veyra-combat" works in the worktree `D:\VeyraCity-combat`
+  (`feature/combat-2b`) on T5 and T6. One heavy process (Unity, build, game) at a time across both: `Tools/heavy_slot.ps1`.
+  Coordination: `D:\VeyraCoord\BOARD.md`. Then T4 (D5 rollout, then the rest) here; T7 after T5 and T6 are merged.
 - **Rollout (T4):** in `Resources/World/RoadWidthProfile.asset` empty `Districts` (or add the next district) and bump
   `Version`; then `Logs\RD3\run.ps1 -Stage derive`, `-Stage chain`, `-Stage check`, and `Logs\RD3\game.ps1 -Stage tests`, `build`,
   `routes`, `after` (copy the scripts to `Logs/RD4/` and change the folders). The scope (`-veyraRoadScope`) follows the widened
@@ -57,16 +63,10 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
 - Deferred S2 (below), then the polish items: bigger hit ticks, bonnet eye vs convex hulls, camera collision vs kinematic bodies,
   crash-damage tuning for human play (the autopilot wrecked itself at Δv 10-23 m/s in CB11), enemies that fight back (BUG-181).
 
-## Deferred: S2 — remaining Phase-1 road defects
-What is left for "all three routes pass their driving rules":
-- **BUG-052 / H2 spawn:** R_BRIDGES fails only `spawned_on_road`, segment 4 (H2 0 → 1500) at s≈24, Unity (3128, 166, 2463): 0 wheels
-  grounded, 0.1 m above dry asphalt at the settle check (identical in P0). Probe the drive surface at H2 s 0-40.
-- **BUG-187 / A1 ramp** (s 2041-2050, Unity (-69, 30, 602)): candidates `World/Generated/Fixes/Patch_A1_2037` (8 m ramp from
-  `RoadProfileApply.cs:148-173`) or the `DriveSurface` junction blend with R1 (`DriveSurface.cs:287-326`). Add a strip probe to
-  `Editor/RoadWallProbe.cs` (batch `BatchRun`) → `Logs/S2/a1_ramp_probe.csv`; fix at the generator; rebuild only through
-  `DriveSurface.BatchBuild` (never `CityBuilder.Build`); prove with `VehicleController.RoadDamperSpeedLimit` made a static field and a
-  `-veyraRoadDamperLimit 3` QA flag; `DriveSurface.BatchValidate` ≥ 99.5 %.
-- The C1 seg-3 wall is gone since S1 (it was a signal pole on the deck).
+## Closed: S2 — the Phase-1 road defects (T3, 2026-12-01)
+"All three routes pass their driving rules" holds since T3: BUG-052 (H2 spawn) and BUG-187 (A1 crest onto R1) are fixed in
+`DriveSurface.PlanBlend` and `VeyraAutoTest.Teleport`, proved with `-veyraRoadDamperLimit 3` (`Logs/T3/damper/`). The C1 seg-3 wall is
+gone since S1 (it was a signal pole on the deck).
 
 ## How to run things (this laptop)
 - Free commit first: `(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory` (≥ 6 GB for a build, ≥ 4.5 GB for a player; the C: page
@@ -87,5 +87,9 @@ What is left for "all three routes pass their driving rules":
   the scoped rebuild chain, saves the scene; audit + Validate Drivable), then `Logs\RD3\game.ps1 -Stage before|tests|build|routes|after`.
   Run the chain only with `-veyraRoadScope` (the script does): a city-wide re-run of the shoulders drifts (each run follows terrain
   the last one raised; measured up to 2.6 m on D5 / A7 embankments in the first, unscoped RD3 run, which was reverted).
+- Drive-surface rebuild with every check (T3): `powershell -ExecutionPolicy Bypass -File Logs\T3\all.ps1` (reverts the scene and the
+  generated road assets to HEAD first, then chain, validate, probe, build, routes, damper-3 routes, R_STREETS heights, EditMode, PlayMode;
+  about 75 min; keeps the previous run in `Logs\T3\run<N>`). Compare a rebuilt drive surface with a commit's from Git Bash:
+  `python Tools/ds_profile_diff.py D:/VeyraCity <out.csv> [commit]` (kinks and over-grade rows per road).
 - Never commit `Assets/_Veyra/Scenes/VeyraCity_Boot.unity` (every build re-saves it) or the two `ArtSource/Downloads/Freesound_*.licence.json`
   (local Bumblebee sound test). Never print `Logs/Editor.log` (it holds a sign-in token).

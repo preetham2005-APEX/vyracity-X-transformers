@@ -94,7 +94,8 @@ namespace VeyraCity.VehiclePhysics
         /// old finite difference it did not); 3 m/s brought back the old spikes (3 cm seam 0.84 x weight, 15 cm hump at 100 km/h airborne);
         /// 1 m/s keeps both: no hop on A1 and every <c>SuspensionRobustnessTests</c> bound (kerb edges, seams, humps, landings, 50/120 Hz).
         /// </summary>
-        public const float RoadDamperSpeedLimit = 1f;
+        /// <remarks>T3: a field, so QA can raise it (<c>-veyraRoadDamperLimit 3</c>) and show a road shape is right on its own, not hidden by the damper.</remarks>
+        public static float RoadDamperSpeedLimit = 1f;
         readonly float[] prevLength = new float[WheelCount];
         readonly bool[] prevGrounded = new bool[WheelCount];
         public VehicleDefinition Definition => definition;

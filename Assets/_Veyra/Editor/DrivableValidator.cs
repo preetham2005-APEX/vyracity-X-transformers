@@ -32,10 +32,15 @@ namespace VeyraCity.EditorTools
         public sealed class Summary
         {
             public int Samples, Ok, Miss, Blocked, WrongSurface, OffProfile;
+            /// <summary>T3: samples off the road's own eased profile (the pre-T3 "off profile": every intended junction blend counted),
+            /// and samples past a road's end (the data profile runs a few metres beyond WorldData's polyline; not counted).</summary>
+            public int OffEased, BeyondEnd;
             public readonly Dictionary<string, int[]> PerRoad = new Dictionary<string, int[]>();
             public override string ToString() =>
-                $"{Samples:N0} samples: ok {Ok:N0}, miss {Miss:N0}, blocked {Blocked:N0}, wrong surface {WrongSurface:N0}, off profile {OffProfile:N0} " +
-                $"({(Samples > 0 ? 100.0 * Ok / Samples : 0):F2} % ok)";
+                $"{Samples:N0} samples: ok {Ok:N0}, miss {Miss:N0}, blocked {Blocked:N0}, wrong surface {WrongSurface:N0}, off the designed surface {OffProfile:N0} " +
+                $"({(Samples > 0 ? 100.0 * Ok / Samples : 0):F2} % ok)\n" +
+                $"against each road's own eased profile instead (the pre-T3 metric: junction blends count as failures): off {OffEased:N0}, " +
+                $"{(Samples > 0 ? 100.0 * (Samples - Miss - Blocked - WrongSurface - OffEased) / Samples : 0):F2} % ok; past a road's end, not counted: {BeyondEnd:N0}";
         }
 
         [MenuItem("Veyra/Physics/Validate Drivable")]
@@ -54,6 +59,7 @@ namespace VeyraCity.EditorTools
             // BUG-108: measure against the eased profile (card C2), not the raw data: eased bridge approaches sit up to 8.5 m
             // above the data, so rays from 2.5 m above the raw profile started under the road (false misses and grass hits)
             RoadProfileEaser.Reset();
+            DriveSurface.PrepareDesign();   // T3: the designed surface (eased profiles + junction blends), what the colliders are built from
             var eased = new Dictionary<string, int>();
             for (int i = 0; i < VeyraCity.World.WorldData.Roads.Count; i++) eased[VeyraCity.World.WorldData.Roads[i].Data.id] = i;
             foreach (var road in net.Roads)
@@ -66,6 +72,7 @@ namespace VeyraCity.EditorTools
                 var p = road.ProfileXYZ;
                 float length = (p.Length - 1) * 4f;
                 int hint = -1;
+                var designHints = new Dictionary<int, int>();
                 for (float sAlong = 0f; sAlong <= length; sAlong += Step)
                 {
                     float f = sAlong / 4f;
@@ -74,6 +81,7 @@ namespace VeyraCity.EditorTools
                     var a = new Vector3(p[i0][0], p[i0][1], p[i0][2]);
                     var b = new Vector3(p[i0 + 1][0], p[i0 + 1][1], p[i0 + 1][2]);
                     var c = Vector3.Lerp(a, b, t); // data frame: x east, y north, z up
+                    float station = -1f;
                     if (eased.TryGetValue(road.Id, out int wi))
                     {
                         // the eased delta lives on WorldData's path, whose station need not match this profile's (direction,
@@ -89,7 +97,10 @@ namespace VeyraCity.EditorTools
                                 if (d2 < bd) { bd = d2; hint = k; }
                             }
                         }
-                        float station = wpath.Project(u, ref hint, 40);
+                        station = wpath.Project(u, ref hint, 40);
+                        var pe = wpath.PositionAt(station);
+                        if (!wpath.Closed && (station <= 0.05f || station >= wpath.Length - 0.05f) && new Vector2(u.x - pe.x, u.z - pe.z).magnitude > 0.5f)
+                        { s.BeyondEnd++; continue; }   // T3: past the road's end (the data profile runs on a few metres)
                         c.z += RoadProfileEaser.Delta(wi, station);
                         var wr = VeyraCity.World.WorldData.Roads[wi];
                         if (wr.Widened) half = wr.HalfWidthAt(station) - 0.75f;   // RD3: the width in force on a widened road
@@ -102,8 +113,12 @@ namespace VeyraCity.EditorTools
                     {
                         if (divided && Mathf.Abs(o) < Median) continue;
                         var xy = new Vector2(c.x, c.y) + right * o;
-                        var origin = new Vector3(xy.x - 4000f, c.z + Above, xy.y - 3000f);
-                        var r = Sample(origin, c.z, road.Cls, cache, out var hit, out var surf);
+                        // T3: judged against the designed surface there (a junction blend may lie metres off the road's own profile)
+                        float design = station >= 0f ? DriveSurface.DesignHeight(wi, station, new Vector3(xy.x - 4000f, 0f, xy.y - 3000f), designHints) : float.NaN;
+                        float expect = float.IsNaN(design) ? c.z : design;
+                        var origin = new Vector3(xy.x - 4000f, Mathf.Max(c.z, expect) + Above, xy.y - 3000f);
+                        var r = Sample(origin, expect, road.Cls, cache, out var hit, out var surf);
+                        if ((r == Result.Ok || r == Result.OffProfile) && Mathf.Abs(hit.point.y - c.z) > ProfileTolerance) s.OffEased++;
                         s.Samples++;
                         counts[(int)r]++;
                         switch (r)
@@ -151,7 +166,8 @@ namespace VeyraCity.EditorTools
         static Result Sample(Vector3 origin, float profileZ, string cls, Dictionary<Collider, SurfaceDefinition> cache, out RaycastHit hit, out SurfaceDefinition surf)
         {
             surf = null;
-            if (!Physics.Raycast(origin, Vector3.down, out hit, Above + Below, ~0, QueryTriggerInteraction.Ignore)) return Result.Miss;
+            // T3: down to Below under the expected surface, however far the ray starts above it (a blend may lie 6 m under the eased profile)
+            if (!Physics.Raycast(origin, Vector3.down, out hit, Mathf.Max(Above + Below, origin.y - profileZ + Below), ~0, QueryTriggerInteraction.Ignore)) return Result.Miss;
             if (!cache.TryGetValue(hit.collider, out surf))
             {
                 var tag = hit.collider.GetComponentInParent<VehicleSurface>();

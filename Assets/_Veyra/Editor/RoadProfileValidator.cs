@@ -49,6 +49,9 @@ namespace VeyraCity.EditorTools
             RoadProfileEaser.Reset();
             // "before": the scene still has the original profile, so the rays follow it; afterwards they follow the eased one.
             float k = label == "before" ? 0f : 1f;
+            // T3: afterwards they follow the designed drive surface (junction blends included) where DriveSurface has computed it
+            if (k > 0f) DriveSurface.PrepareDesign();
+            var designHints = new System.Collections.Generic.Dictionary<int, int>();
             var per = new StringBuilder("road,cls,length_m,samples,missing,steps,grade_over,grade_change_over,max_step_m,max_grade_pct\n");
             var viol = new StringBuilder("road,lane,s_m,kind,value\n");
             int totalSteps = 0, totalGrade = 0, totalChange = 0, totalMissing = 0, roadsBad = 0, violRows = 0;
@@ -75,6 +78,8 @@ namespace VeyraCity.EditorTools
                         var right = new Vector3(ahead.z, 0f, -ahead.x).normalized;
                         var p = c + right * (laneIdx * lane);
                         p.y = c.y + k * RoadProfileEaser.Delta(r, s);
+                        float design = k > 0f ? DriveSurface.DesignHeight(r, s, p, designHints) : float.NaN;
+                        if (!float.IsNaN(design)) p.y = design;
                         ok[i] = ColliderHeight(p, out y[i]);
                         if (!ok[i]) missing++;
                     }

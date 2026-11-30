@@ -1077,6 +1077,9 @@ namespace VeyraCity.Gameplay
                 // route validation without street life in the lanes (the autopilot does not avoid other cars)
                 if (args[i] == "-veyraNoParked") { var pc = GetComponentInChildren<ParkedCars>(); if (pc != null) pc.Active = false; }
                 if (args[i] == "-veyraNoTraffic") noTraffic = true;
+                // T3: the suspension's road-damper term limit (default 1 m/s); 3 shows whether a road shape is right on its own
+                if (args[i] == "-veyraRoadDamperLimit" && i + 1 < args.Length && float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rdl))
+                { VeyraCity.VehiclePhysics.VehicleController.RoadDamperSpeedLimit = Mathf.Clamp(rdl, 0.1f, 20f); Debug.Log($"[Veyra] road damper speed limit {VeyraCity.VehiclePhysics.VehicleController.RoadDamperSpeedLimit:0.0} m/s"); }
                 if (args[i] == "-veyraStreetLifeLegacy") { legacyStreetLife = true; ApplyStreetLife(save.Settings.TrafficDensity, save.Settings.ParkedCars); Debug.Log("[Veyra] street life: the pre-T1b values (-veyraStreetLifeLegacy)"); }
                 // T1 / T1b: traffic heights at every distance, promotions, crashes and the street-life counts (TrafficHeightMonitor)
                 if (args[i] == "-veyraTrafficHeightTest" && i + 1 < args.Length)

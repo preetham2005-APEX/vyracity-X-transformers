@@ -99,12 +99,17 @@ namespace VeyraCity.EditorTools
             // terrain raise targets (world height per heightmap texel, max): the embankment band is filled up to the collision
             // slope, so the visible ground matches the drivable one (master prompt §1.1: nothing raised terrain to the edge)
             var raise = new Dictionary<(Terrain, int, int), float>();
+            var raiseHits = new List<WorldData.RoadHit>();
             void Raise(Vector3 a, Vector3 b)
             {
                 float len = Vector3.Distance(new Vector3(a.x, 0f, a.z), new Vector3(b.x, 0f, b.z));
                 for (float l = 0f; l <= len; l += 0.5f)
                 {
                     var q = Vector3.Lerp(a, b, len > 0f ? l / len : 0f);
+                    // T3: never fill into a carriageway (+0.5 m): a side street ramped up to meet a raised road had its embankment fill
+                    // reach the main road's edge (A1 s 1560, terrain 0.35 m above the drive surface)
+                    WorldData.RoadsAt(q, -0.5f, 12f, raiseHits);
+                    if (raiseHits.Count > 0) continue;
                     foreach (var tr in terrains)
                     {
                         var o = tr.GetPosition(); var sz = tr.terrainData.size; int res = tr.terrainData.heightmapResolution;
@@ -116,6 +121,21 @@ namespace VeyraCity.EditorTools
                     }
                 }
             }
+            // T3: a junction mouth is also another road's drive surface within 1.5 m of the edge's height: a junction blend can lift a side
+            // street metres off its data profile (BUG-190), where the raw-profile test above no longer sees the road it meets, and its
+            // kerb and sidewalk then stood in that road's lanes (A1 s 1560-1594: the car was launched)
+            Physics.SyncTransforms();
+            var mouthHits = new RaycastHit[8];
+            bool OtherSurface(Vector3 p, string ownPrefix)
+            {
+                int n = Physics.RaycastNonAlloc(p + Vector3.up * 1.5f, Vector3.down, mouthHits, 3f, ~0, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < n; i++)
+                {
+                    string nm = mouthHits[i].collider.name;
+                    if (nm.StartsWith("DS_") && !nm.StartsWith(ownPrefix)) return true;
+                }
+                return false;
+            }
             var keep = new HashSet<string>();
             var hits = new List<WorldData.RoadHit>();
             int built = 0, skippedStructure = 0, skippedOpen = 0, noTerrain = 0; long tris = 0;
@@ -124,6 +144,7 @@ namespace VeyraCity.EditorTools
                 var road = WorldData.Roads[r];
                 if (road.Data.cls == "RW" || !chunks.TryGetValue(road.Data.id, out var parts)) continue;
                 bool urban = Urban.Contains(road.Data.cls);
+                string own = "DS_" + road.Data.id + "_";
                 float sidewalk = road.Data.cls == "AR" ? 3f : 2.5f;
                 int cols = Mathf.Max(2, Mathf.CeilToInt(road.Data.width / ColumnSpacing)) + 1;
                 int perChunk = Mathf.RoundToInt(ChunkLength / Step);
@@ -153,7 +174,7 @@ namespace VeyraCity.EditorTools
                             // junction mouth: another road's carriageway 1.2 m beyond the edge
                             var probe = edge + outDir * 1.2f;
                             WorldData.RoadsAt(probe, -0.5f, 3f, hits);
-                            if (hits.Any(h => h.Road != r)) { skippedOpen++; continue; }
+                            if (hits.Any(h => h.Road != r) || OtherSurface(probe, own)) { skippedOpen++; continue; }
                             var pts = new List<Vector3> { edge };
                             Vector3 last;
                             if (urban)

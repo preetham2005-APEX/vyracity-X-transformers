@@ -300,13 +300,33 @@ namespace VeyraCity.Testing
         void Teleport(PolylinePath lane, float speed)
         {
             var p = lane.PositionAt(0f);
-            var fwd = lane.PositionAt(4f) - p;
-            float surfaceY = p.y;
-            var normal = Vector3.up;
-            // Spawn on the top drivable surface near the route height, like a wheel would land: card C2 lays eased approach
-            // ribbons up to 8.5 m above the data profile, and the old (buried) road below must not win. Fallback: the surface
-            // closest to the profile height (terrain, or no VehicleSurface).
-            float best = 6f, top = float.MinValue;
+            var p4 = lane.PositionAt(4f);
+            float surfaceY = Ground(p, out var normal);
+            var pos = new Vector3(p.x, surfaceY + 0.45f, p.z);
+            // T3 (BUG-052): pitch from the surface 4 m ahead, not from the profile or one hit's normal: at H2's start the flat junction
+            // box lies under a 9 % profile, and the car left it pitched up at 90 km/h (airborne 0.6 s)
+            var dir = new Vector3(p4.x - p.x, Ground(p4, out _) - surfaceY, p4.z - p.z);
+            car.ResetTo(pos, Quaternion.LookRotation(dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward, normal));
+            car.ForceForwardSpeed(speed);
+            settleUntil = Time.time + SettleSeconds;
+            perfSettleUntilRealtime = Time.realtimeSinceStartup + PerfWindowSeconds;
+            report.teleport_windows.count++;
+            report.teleport_windows.excluded_s += PerfWindowSeconds;
+            speedHistory.Clear();
+            recentHits.Clear();
+            airTime = 0f; airLatched = false; fallLatched = false;
+            prevVy = 0f; Array.Clear(ayWindow, 0, ayWindow.Length);
+        }
+
+        /// <summary>
+        /// The top drivable surface near the route height at p, like a wheel would land: card C2 lays eased approach ribbons up to 8.5 m
+        /// above the data profile, and the old (buried) road below must not win. Fallback: the surface closest to the profile height
+        /// (terrain, or no VehicleSurface).
+        /// </summary>
+        float Ground(Vector3 p, out Vector3 normal)
+        {
+            float surfaceY = p.y, best = 6f, top = float.MinValue;
+            normal = Vector3.up;
             foreach (var h in Physics.RaycastAll(p + Vector3.up * 25f, Vector3.down, 60f, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (h.rigidbody != null && h.rigidbody == car.Body) continue;
@@ -319,18 +339,7 @@ namespace VeyraCity.Testing
                 float d = Mathf.Abs(h.point.y - p.y);
                 if (top == float.MinValue && d < best) { best = d; surfaceY = h.point.y; normal = h.normal; }
             }
-            var pos = new Vector3(p.x, surfaceY + 0.45f, p.z);
-            var dir = Vector3.ProjectOnPlane(fwd, normal);
-            car.ResetTo(pos, Quaternion.LookRotation(dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward, normal));
-            car.ForceForwardSpeed(speed);
-            settleUntil = Time.time + SettleSeconds;
-            perfSettleUntilRealtime = Time.realtimeSinceStartup + PerfWindowSeconds;
-            report.teleport_windows.count++;
-            report.teleport_windows.excluded_s += PerfWindowSeconds;
-            speedHistory.Clear();
-            recentHits.Clear();
-            airTime = 0f; airLatched = false; fallLatched = false;
-            prevVy = 0f; Array.Clear(ayWindow, 0, ayWindow.Length);
+            return surfaceY;
         }
 
         void CheckSpawn()
