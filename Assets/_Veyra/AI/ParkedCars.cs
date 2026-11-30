@@ -24,7 +24,7 @@ namespace VeyraCity.AI
         [Range(0f, 1f)] public float Occupancy = 0.42f;
         public float Spacing = 10.5f;
 
-        static readonly HashSet<string> ParkingClasses = new HashSet<string> { "CO", "SV", "AR" };
+        public static readonly HashSet<string> ParkingClasses = new HashSet<string> { "CO", "SV", "AR" };
         static readonly Color[] Paints =
         {
             new Color(0.75f, 0.75f, 0.78f), new Color(0.08f, 0.08f, 0.09f), new Color(0.9f, 0.9f, 0.92f), new Color(0.45f, 0.06f, 0.06f),

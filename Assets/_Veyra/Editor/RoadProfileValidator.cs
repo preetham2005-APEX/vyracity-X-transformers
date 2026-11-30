@@ -65,7 +65,6 @@ namespace VeyraCity.EditorTools
                 int n = Mathf.FloorToInt(len);
                 int steps = 0, gradeOver = 0, changeOver = 0, missing = 0;
                 float maxStep = 0f, maxGrade = 0f;
-                float lane = Mathf.Max(0f, road.HalfWidth - 2f);
                 for (int laneIdx = -1; laneIdx <= 1; laneIdx++)
                 {
                     var y = new float[n + 1];
@@ -76,7 +75,9 @@ namespace VeyraCity.EditorTools
                         var c = road.Path.PositionAt(s);
                         var ahead = road.Path.PositionAt(Mathf.Min(len, s + 1f)) - road.Path.PositionAt(Mathf.Max(0f, s - 1f));
                         var right = new Vector3(ahead.z, 0f, -ahead.x).normalized;
-                        var p = c + right * (laneIdx * lane);
+                        // T4: the outer lane lines 2 m inside the width in force here (a widened road keeps its old width on structures:
+                        // H2's decks, where lines at the new width's 9 m found no deck)
+                        var p = c + right * (laneIdx * Mathf.Max(0f, road.HalfWidthAt(s) - 2f));
                         p.y = c.y + k * RoadProfileEaser.Delta(r, s);
                         float design = k > 0f ? DriveSurface.DesignHeight(r, s, p, designHints) : float.NaN;
                         if (!float.IsNaN(design)) p.y = design;

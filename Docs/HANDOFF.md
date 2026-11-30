@@ -55,17 +55,18 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   (2026-12-01; PROJECT_STATUS row "T4 stage 1"): profile v2 (D1 + D5), every check passed, D5's streets now drivable with traffic
   (39 / 46 km/h, were queued at 5 / 3); BUG-193 fixed in code (`TrafficCar.PromotionVelocity`). Evidence `Logs/RD4/d5/`,
   `Screenshots/2026-11-30_RD4/`.
+- **T4 stage 2 (the rest of the city) committed** (2026-12-01; PROJECT_STATUS row "T4 stage 2"): profile v3, all districts, 122.9 km
+  widened; every check passed, R_STREETS passes outright (BUG-193 confirmed fixed); BUG-183 Fixed. Residual BUG-194 (A19's edge).
+  Evidence `Logs/RD4/rest/`, `Screenshots/2026-11-30_RD4/rest_*`.
 
 ## Next
 - **LANES (the user's request, 2026-12-01):** two Claude Code sessions in parallel. This one ("veyra-world", `D:\VeyraCity`,
   `feature/vehicle-combat`) keeps the world cards and integrates; "veyra-combat" works in the worktree `D:\VeyraCity-combat`
   (`feature/combat-2b`) on T5 and T6. One heavy process (Unity, build, game) at a time across both: `Tools/heavy_slot.ps1`.
   Coordination: `D:\VeyraCoord\BOARD.md`. Then T4 (D5 rollout, then the rest) here; T7 after T5 and T6 are merged.
-- **T4 stage 2 (the rest of the city):** in `Resources/World/RoadWidthProfile.asset` empty `Districts` (= the whole city) and set
-  `Version` 3; then the stage-1 pipeline with a new folder: `Logs\RD4\d5_all.ps1` copied as `rest_all.ps1` (derive, chain, check,
-  build, regress, streets, after looks, combat, EditMode, PlayMode; `Logs\RD4\run.ps1 -Stage look|combat|derive|chain|check` and
-  `Logs\QA\run.ps1` underneath). The scope (`-veyraRoadScope`) follows the widened roads by itself. Expected keeps: H2/H3/H4 structures
-  and walls; MW / EX / SV keep their widths. A15 (RU) is a closed loop the deriver skips: it keeps 7 m (documented, no seam taper).
+- **Next in this lane:** merge the combat lane's cards as they are reported (board: `D:\VeyraCoord\BOARD.md`; T5, T6), then **T7**
+  (frame rate: MSAA vs TAA/STP, stop `ApplySettings` writing the URP asset; ≥ 60 fps, p99 ≤ 20 ms in Release) on the merged branch.
+  Road widths after any future data change: `Logs\RD4\rest_all.ps1` (derive, scoped chain, checks, build, routes, streets, looks, tests).
 - Deferred S2 (below), then the polish items: bigger hit ticks, bonnet eye vs convex hulls, camera collision vs kinematic bodies,
   crash-damage tuning for human play (the autopilot wrecked itself at Δv 10-23 m/s in CB11), enemies that fight back (BUG-181).
 

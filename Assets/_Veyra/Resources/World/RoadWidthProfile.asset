@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c2da9f1dd2ab4dc18aa043e9791f9963, type: 3}
   m_Name: RoadWidthProfile
   m_EditorClassIdentifier: VeyraCity.World::VeyraCity.World.RoadWidthProfile
-  Version: 2
+  Version: 3
   Widths:
   - Class: HW
     Width: 22
@@ -26,9 +26,7 @@ MonoBehaviour:
     Width: 9
   - Class: GR
     Width: 7
-  Districts:
-  - D1
-  - D5
+  Districts: []
   TaperM: 20
   MinRunM: 60
   Derived: {fileID: 4900000, guid: 780013a0761cd94488e4db10353e860c, type: 3}
