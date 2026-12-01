@@ -70,13 +70,21 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   own-road share 0.15; 220 m spacing on the player's road, which is what sets the oncoming passes). R_STREETS before -> after: live traffic 51 %,
   traffic within 150 m 41 %, oncoming passes 14 %, parked 48 %. Evidence `Logs/W1/`, `Screenshots/2026-12-01_W1/`. The QA routes and R_STREETS now
   pass `-quality PC_Medium` (an automated run otherwise takes the quality the last run of either build saved).
+- **T6 merged** (2026-12-01, 256c6658a = the combat lane's 3e06d03dd; PROJECT_STATUS row "T6"): enemies that fight back. In free roam, the
+  pause menu's "Fight hostiles" starts waves of 2, 3, then 4 hostile catalog cars (`Gameplay/CombatEncounterDirector`, tuning
+  `Data/Combat/CombatEncounter.asset`); `AI/CombatAIDriver` routes on `RoadGraph` (now in the World assembly), follows the player 24-38 m back,
+  makes pass runs and fires only with a clear shot, never at people; weapon damage by target (`VehicleDurability` v3: traffic 25, player 3,
+  other drivable cars 4.5). QA: `Logs\QA\run.ps1 -Stage arena` (or the lane's `Logs\T6\run.ps1 -Stages arena`). Integration regression
+  `Logs/MERGE_T6/`: everything passes. Left (combat lane notes): hostiles spend most of a fight approaching; the arena's autopilot crashes and
+  gets stuck at times; hostiles ram traffic from behind at 20+ m/s and lift it (BUG-251). BUG-252 (world lane): automated runs stall at boot
+  without window focus.
 
 ## Next
 - **LANES (the user's request, 2026-12-01):** two Claude Code sessions in parallel. This one ("veyra-world", `D:\VeyraCity`,
   `feature/vehicle-combat`) keeps the world cards and integrates; "veyra-combat" works in the worktree `D:\VeyraCity-combat`
   (`feature/combat-2b`) on T5 and T6. One heavy process (Unity, build, game) at a time across both: `Tools/heavy_slot.ps1`.
   Coordination: `D:\VeyraCoord\BOARD.md`. Then T4 (D5 rollout, then the rest) here; T7 after T5 and T6 are merged.
-- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each (W1 done; the T6 merge comes before W2): **W1** even less street life
+- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each (W1 done, T6 merged; W2 next): **W1** even less street life
   (`StreetLifeProfile` v2: about 12 moving and 16 parked cars at Medium, own-road share about 15 %; R_STREETS before / after, each
   measure <= 55 %); **W2** about 40 % fewer trees by a seeded, re-runnable thinning rule (no bald patches), and every tree a car can
   reach with a static trunk capsule sized from its trunk (a 60 km/h hit stops the car, no launch); **W3** tunnels that look like
