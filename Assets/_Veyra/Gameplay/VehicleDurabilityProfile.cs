@@ -10,7 +10,7 @@ namespace VeyraCity.Gameplay
     [CreateAssetMenu(menuName = "Veyra/Vehicle Durability Profile", fileName = "VehicleDurability")]
     public sealed class VehicleDurabilityProfile : ScriptableObject
     {
-        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 1;
+        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 2;
 
         [Header("Health")]
         [Tooltip("Health of a drivable car (player, rivals), of a traffic car and of a parked car")]
@@ -21,8 +21,14 @@ namespace VeyraCity.Gameplay
 
         [Header("Damage")]
         [Tooltip("Damage per weapon hit (4 hits take a traffic car's 100)")] public float WeaponHitDamage = 25f;
+        // T5 (v2): v1 took 6 per m/s above 4 m/s, so ordinary bumps and wall touches at city speed cost a human 10-20 % each. A 50 km/h
+        // glancing wall hit is a velocity change of ~4-7 m/s and a 60 km/h head-on one ~17 m/s (CrashDamageTests in PlayMode)
         [Tooltip("Collisions: no damage below this velocity change, m/s, then this much per m/s above it")]
-        public float CrashDamageDv = 4f, CrashDamagePerDv = 6f;
+        public float CrashDamageDv = 7f, CrashDamagePerDv = 5f;
+        [Tooltip("T5: the most one collision can take (before the player's scale), so one crash never destroys a healthy car")]
+        public float CrashDamageCap = 60f;
+        [Tooltip("T5: share of crash damage the player's car takes (AI, traffic and parked cars take it all)")]
+        [Range(0f, 1f)] public float PlayerCrashScale = 0.8f;
 
         [Header("Destruction")]
         [Tooltip("The explosion: upward velocity change, m/s (2.5 lifts the centre about 0.32 m), and spin change, rad/s")]

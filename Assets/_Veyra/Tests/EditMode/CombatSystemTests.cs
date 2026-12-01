@@ -276,6 +276,9 @@ namespace VeyraCity.Tests
             {
                 var v = new Vector3(0f, 0f, profile.BoltSpeed);
                 fx.Launch(new Vector3(0f, 1.5f, 0f), v, new LaserImpact());
+                fx.Present(new Vector3(0f, 2.4f, -7f), Quaternion.identity);   // T5: our own chase view, the bolt still at the barrel
+                Assert.IsTrue(fx.TracerShape(0, out _, out float atBarrel, out _, out _, out _));
+                Assert.Less(atBarrel, profile.TracerWidth * 0.5f, "T5: a fresh bolt is narrow at the barrel (no second flash over the turret)");
                 for (int i = 0; i < 5; i++) fx.Step(0.01f, null);   // 11 m out
                 var cam = new Vector3(4f, 3f, -6f);
                 fx.Present(cam, Quaternion.identity);
@@ -314,11 +317,31 @@ namespace VeyraCity.Tests
                 Assert.AreEqual(1, fx.MetalImpacts, "vehicle");
                 Assert.AreEqual(1, fx.WorldImpacts, "world");
                 Assert.AreEqual(3, fx.ImpactCount);
-                fx.Wreck(car.transform, new Vector3(0f, 0.8f, 0f));
+                var paint = new Color(0.8f, 0.1f, 0.1f, 1f);
+                fx.Wreck(car.transform, new Vector3(0f, 0.8f, 0f), paint);
                 Assert.AreEqual(1, fx.Destructions);
                 Assert.AreEqual(8, fx.DebrisActive, "debris thrown");
+                int panels = 0, parts = 0, painted = 0;
+                var block = new MaterialPropertyBlock();
                 foreach (var rb in fx.GetComponentsInChildren<Rigidbody>())
+                {
                     Assert.AreEqual(VeyraCity.Core.VeyraLayers.Debris, rb.gameObject.layer, "debris is on the Debris layer: wheels never stand on it");
+                    var mr = rb.GetComponent<MeshRenderer>();
+                    Assert.IsNotNull(mr.sharedMaterial, rb.name + ": a library material (no pink)");
+                    Assert.AreNotEqual("WreckDebris", rb.GetComponent<MeshFilter>().sharedMesh.name, "T5: no plain boxes");
+                    if (!rb.gameObject.activeSelf) continue;
+                    if (rb.name == "DebrisPanel")
+                    {
+                        panels++;
+                        mr.GetPropertyBlock(block);
+                        Color c = block.GetColor("_BaseColor");
+                        if (c.r > c.g * 3f && c.r > 0.5f) painted++;
+                    }
+                    else parts++;
+                }
+                Assert.AreEqual(5, panels, "T5: body panels");
+                Assert.AreEqual(3, parts, "and dark mechanical bits");
+                Assert.AreEqual(panels, painted, "the panels wear the wreck's own paint (scuffed darker)");
                 Assert.AreEqual(1, fx.Burning, "the wreck burns");
                 Assert.AreEqual(1, fx.Smoking, "and smokes");
                 for (int i = 0; i < 60; i++) fx.Tick(0.1f);
@@ -333,6 +356,25 @@ namespace VeyraCity.Tests
                 Object.DestroyImmediate(fx.gameObject);
                 Object.DestroyImmediate(profile);
             }
+        }
+
+        [Test]
+        public void MuzzleFlash_IsDirectional_AndCappedOnScreen()
+        {
+            // T5: the chase view of our own shot (camera behind and above the turret) sees a small dim flash; a car firing at us is bright
+            Vector3 muzzle = new Vector3(0f, 1.8f, 0f), fwd = Vector3.forward;
+            Vector3 chase = new Vector3(0f, 2.4f, -7f);
+            CombatFxPool.FlashLook(muzzle, fwd, chase, (muzzle + fwd * 10f - chase).normalized, 70f, out float behindK, out float behindSize);
+            CombatFxPool.FlashLook(muzzle, fwd, new Vector3(8f, 1.6f, 0f), Vector3.left, 70f, out float sideK, out _);
+            CombatFxPool.FlashLook(muzzle, fwd, new Vector3(0f, 1.6f, 40f), Vector3.back, 70f, out float frontK, out float frontSize);
+            Debug.Log($"[T5] muzzle flash: from behind {behindK:0.00} x {behindSize:0.00} m, side {sideK:0.00}, front {frontK:0.00} x {frontSize:0.00} m");
+            Assert.LessOrEqual(behindK, 0.3f, "dim seen from behind the barrel");
+            float screenAt7 = 2f * Vector3.Distance(chase, muzzle) * Mathf.Tan(35f * Mathf.Deg2Rad);
+            Assert.LessOrEqual(behindSize / screenAt7, CombatFxPool.FlashMaxScreen + 1e-4f, "never more than its share of the screen height");
+            Assert.Less(behindSize, CombatFxPool.MuzzleFlashSize, "smaller than the full flash in the chase view");
+            Assert.Greater(sideK, 0.95f, "full strength from the side");
+            Assert.Greater(frontK, 0.95f, "and from the front (an enemy's shot reads)");
+            Assert.AreEqual(CombatFxPool.MuzzleFlashSize, frontSize, 1e-4f, "far away the cap does not bite");
         }
 
         [Test]

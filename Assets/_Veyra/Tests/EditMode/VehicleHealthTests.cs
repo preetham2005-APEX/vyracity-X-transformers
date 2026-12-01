@@ -144,11 +144,25 @@ namespace VeyraCity.Tests
             {
                 var health = go.AddComponent<VehicleHealth>();
                 health.Bind(p, VehicleHealth.Kind.Car);
-                Assert.IsFalse(health.TakeCrash(3f, go.transform.position));
-                Assert.AreEqual(health.Max, health.Health, "a 3 m/s bump is below the 4 m/s threshold");
-                health.TakeCrash(10f, go.transform.position);
-                Assert.AreEqual(health.Max - (10f - p.CrashDamageDv) * p.CrashDamagePerDv, health.Health, 1e-3f, "a 10 m/s crash: 6 per m/s above 4");
-                Assert.IsTrue(health.TakeCrash(40f, go.transform.position), "a 40 m/s crash destroys it");
+                Assert.IsFalse(health.IsPlayer, "no GameFlow: not the player's car");
+                Vector3 at = go.transform.position;
+                Assert.IsFalse(health.TakeCrash(6f, at, 1f));
+                Assert.AreEqual(health.Max, health.Health, "a 6 m/s bump is below the 7 m/s threshold (T5)");
+                Assert.AreEqual(6f, health.LastCrashDv, 1e-4f, "the bump is still measured");
+                health.TakeCrash(10f, at, 2f);
+                float one = (10f - p.CrashDamageDv) * p.CrashDamagePerDv;
+                Assert.AreEqual(health.Max - one, health.Health, 1e-3f, "a 10 m/s crash: 5 per m/s above 7");
+                health.TakeCrash(10f, at, 2.01f);
+                Assert.AreEqual(health.Max - one, health.Health, 1e-3f, "BUG-250: the same crash's second contact (another collider) takes nothing more");
+                health.TakeCrash(12f, at, 2.1f);
+                Assert.AreEqual(health.Max - (12f - p.CrashDamageDv) * p.CrashDamagePerDv, health.Health, 1e-3f, "a harder contact in the window: only the difference");
+                float before = health.Health;
+                Assert.IsFalse(health.TakeCrash(40f, at, 5f), "one crash takes at most the cap: a healthy car survives it");
+                Assert.AreEqual(before - p.CrashDamageCap, health.Health, 1e-3f, "capped");
+                Assert.IsTrue(health.TakeCrash(40f, at, 9f), "a second one destroys it");
+                Assert.AreEqual(40f, health.MaxCrashDv, 1e-4f);
+                Assert.AreEqual(VehicleHealth.CrashDamage(p, 12f, false) * p.PlayerCrashScale, VehicleHealth.CrashDamage(p, 12f, true), 1e-4f, "the player takes less");
+                Assert.Less(VehicleHealth.CrashDamage(p, 12f, true), VehicleHealth.CrashDamage(p, 12f, false));
             }
             finally
             {

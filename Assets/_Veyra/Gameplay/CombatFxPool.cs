@@ -22,13 +22,22 @@ namespace VeyraCity.Gameplay
     public sealed class CombatFxPool : MonoBehaviour
     {
         const int BoltCount = 24, ImpactSources = 4, SparksPerImpact = 14, SmokeSlots = 6, WreckSparks = 40;
-        const int MetalSparks = 22, WorldSparks = 8, DustPuffs = 5, FireballGlows = 6, ShockwaveDust = 28, DebrisCount = 16, DebrisPerWreck = 8;
+        const int MetalSparks = 22, WorldSparks = 8, DustPuffs = 5, FireballGlows = 6, ShockwaveDust = 28, DebrisCount = 16, DebrisPerWreck = 8, DebrisPanels = 10, PanelsPerWreck = 5;
         const float SmokePerSecond = 14f, FirePerSecond = 22f, FireSeconds = 10f, DebrisSeconds = 5f;
+        // T5 (destroyed-car readability): while a wreck burns its smoke is a dense dark column (BurningSmokePerSecond, bigger and longer-lived
+        // puffs) that reads against a daylight sky from 100 m; after the fire it smoulders thinner, with a few embers that read at night
+        const float BurningSmokePerSecond = 26f, EmbersPerSecond = 5f;
         /// <summary>CB16: the muzzle flash, about a metre across and visible for at least 3 frames at 60 fps.</summary>
         public const float MuzzleFlashSize = 0.9f, MuzzleFlashSeconds = 0.075f;
         // CB 5.3: the muzzle light sits MuzzleLightAhead m in front of the barrel, at half the old strength and range: at
         // 0.3 m ahead it flooded our own roof and rear glass white on every shot (CB 4 playtest)
         const float FlashIntensity = 3f, DeployFlashSeconds = 0.3f, MuzzleLightAhead = 1.5f, FlashRange = 4f;
+        /// <summary>T5: the muzzle flash seen from straight behind the barrel is this strong (1 seen from the side or the front), and never
+        /// covers more than this share of the screen height (CAM-Q's 01_burst: the 0.9 m flash at 6 m glared over the target).</summary>
+        public const float FlashBehindStrength = 0.22f, FlashMaxScreen = 0.045f;
+        const float BoltFormMetres = 10f;
+        /// <summary>T5: debris starts this far above the wreck's highest collider, m (more than half the largest piece's diagonal at 120 %).</summary>
+        const float DebrisClearance = 0.75f;
         const int DeployRingSparks = 28;
         // CB17: the tracer's hot core is this share of its width; it never draws thinner than ~4 px at 1600x900 (width per metre
         // from the camera); the round head that reads end-on is this much wider than the ribbon
@@ -62,17 +71,20 @@ namespace VeyraCity.Gameplay
         readonly float[] smokeDebt = new float[SmokeSlots], fireLeft = new float[SmokeSlots], fireDebt = new float[SmokeSlots];
         int smokeNext;
         Material smokeMat, dustMat;
-        Texture2D softDot, tracerTex;
+        Texture2D softDot, tracerTex, smokeTex;
         Light flashLight;
         float flashAge = 99f, flashLength = MuzzleFlashSeconds, flashPeak = FlashIntensity;
         AudioSource shotSource;
         AudioSource[] impactSources;
         AudioClip zap, crack, clang, servoUp, servoDown, powerUp;
-        Mesh boltMesh, headMesh, discMesh, debrisMesh;
+        Mesh boltMesh, headMesh, discMesh;
+        Mesh[] debrisMeshes;
+        MaterialPropertyBlock debrisPaint;
+        readonly System.Collections.Generic.List<Collider> wreckColliders = new System.Collections.Generic.List<Collider>(16);
         Material glowMat, sparkMat;
         Rigidbody[] debris;
         float[] debrisAge;
-        int debrisNext;
+        int panelNext, partNext = DebrisPanels;
 
         /// <summary>Bolts in flight.</summary>
         public int ActiveBolts { get; private set; }
@@ -87,6 +99,9 @@ namespace VeyraCity.Gameplay
         /// <summary>CB16: muzzle flashes played, and where the last one was.</summary>
         public int MuzzleFlashes { get; private set; }
         public Vector3 LastMuzzle { get; private set; }
+        /// <summary>T5: the last muzzle flash's strength (0..1) and size (m) as the main camera saw it.</summary>
+        public float LastFlashStrength { get; private set; } = 1f;
+        public float LastFlashSize { get; private set; } = MuzzleFlashSize;
         /// <summary>CB16: where the last projectile was launched.</summary>
         public Vector3 LastLaunch { get; private set; }
         /// <summary>CB17: impacts by what was hit (<see cref="ImpactKind"/>), destructions played, debris pieces flying, cars burning.</summary>
@@ -94,6 +109,8 @@ namespace VeyraCity.Gameplay
         public int WorldImpacts { get; private set; }
         public int Destructions { get; private set; }
         public int DebrisActive { get; private set; }
+        /// <summary>T5: the paint the last wreck's panels were given.</summary>
+        public Color LastDebrisPaint { get; private set; }
         public int Burning { get; private set; }
 
         /// <summary>CB11: the newest pool, for effects not caused by a shot (a car destroyed by a crash smokes and burns too).</summary>
@@ -163,29 +180,43 @@ namespace VeyraCity.Gameplay
             glow = Particles("Glow", glowMat, 0f, false, 64);
             sparks = Particles("Sparks", sparkMat, 1.2f, true, 400);
             smokeMat = RuntimeMaterials.NewParticleSoft("CombatSmoke");
-            if (smokeMat != null) { smokeMat.SetColor(BaseColor, new Color(0.16f, 0.15f, 0.14f, 0.6f)); smokeMat.SetTexture(BaseMap, softDot); }
-            smoke = Particles("Smoke", smokeMat, -0.03f, false, 400);
+            // T5: darker, and a soft noisy puff instead of the round dot: dense dark puffs of the dot read as black discs close up
+            smokeTex = SmokePuff(64, 7);
+            if (smokeMat != null) { smokeMat.SetColor(BaseColor, new Color(0.1f, 0.095f, 0.09f, 0.62f)); smokeMat.SetTexture(BaseMap, smokeTex); }
+            smoke = Particles("Smoke", smokeMat, -0.03f, false, 700);
             dustMat = RuntimeMaterials.NewParticleSoft("CombatDust");   // CB17: world hits and the destruction shockwave
             if (dustMat != null) { dustMat.SetColor(BaseColor, new Color(0.52f, 0.48f, 0.42f, 0.55f)); dustMat.SetTexture(BaseMap, softDot); }
             dust = Particles("Dust", dustMat, 0.05f, false, 160);
             fire = Particles("Fire", glowMat, -0.15f, false, 300);   // CB17: a destroyed car burns (flames rise)
 
-            // CB17: pooled wreck debris on the Debris layer (wheels never stand on it, P1), lent out round-robin
-            Material debrisMat = null;
-            if (lib != null) lib.TryGet(VeyraMat.PlasticDark, out debrisMat);
-            var dm = new ProcMeshBuilder(1);
-            dm.Box(Matrix4x4.identity, 0, Vector3.zero, Vector3.one);
-            debrisMesh = dm.ToMesh("WreckDebris");
+            // CB17: pooled wreck debris on the Debris layer (wheels never stand on it, P1), lent out round-robin. T5: car parts instead of
+            // grey boxes: the first DebrisPanels pieces are body panels (bent, curved, stiffened) that take the wreck's paint by property
+            // block, the rest dark mechanical bits (a wheel, a bracket, an exhaust pipe). All made here, once: nothing is added per wreck.
+            Material paintMat = null, darkMat = null, rubberMat = null, pipeMat = null;
+            if (lib != null)
+            {
+                lib.TryGet(VeyraMat.MetalPainted, out paintMat);
+                lib.TryGet(VeyraMat.PlasticDark, out darkMat);
+                lib.TryGet(VeyraMat.Rubber, out rubberMat);
+                lib.TryGet(VeyraMat.MetalGalvanized, out pipeMat);
+            }
+            debrisMeshes = DebrisMeshes();
             debris = new Rigidbody[DebrisCount];
             debrisAge = new float[DebrisCount];
+            debrisPaint = new MaterialPropertyBlock();
             for (int i = 0; i < DebrisCount; i++)
             {
-                var d = MeshObject("Debris", debrisMesh, debrisMat, null);
+                bool panel = i < DebrisPanels;
+                int shape = panel ? i % 3 : 3 + (i - DebrisPanels) % 3;
+                var mat = panel ? paintMat : shape == 3 ? rubberMat : shape == 4 ? darkMat : pipeMat;
+                var d = MeshObject(panel ? "DebrisPanel" : "DebrisPart", debrisMeshes[shape], mat != null ? mat : darkMat, null);
                 d.gameObject.layer = VeyraLayers.Debris;
-                d.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
-                d.gameObject.AddComponent<BoxCollider>();
+                var mr = d.GetComponent<MeshRenderer>();
+                mr.shadowCastingMode = ShadowCastingMode.On;
+                mr.receiveShadows = true;
+                d.gameObject.AddComponent<BoxCollider>();   // fitted to the mesh's bounds
                 var rb = d.gameObject.AddComponent<Rigidbody>();
-                rb.mass = 4f;
+                rb.mass = panel ? 6f : shape == 3 ? 14f : 4f;
                 debris[i] = rb;
                 debrisAge[i] = 99f;
                 d.gameObject.SetActive(false);
@@ -210,6 +241,76 @@ namespace VeyraCity.Gameplay
             shotSource = Source("Shot", 0.35f);
             impactSources = new AudioSource[ImpactSources];
             for (int i = 0; i < ImpactSources; i++) impactSources[i] = Source("Impact", 1f);
+        }
+
+        /// <summary>
+        /// T5: the debris shapes, in metres: 0 a bent body panel (a plate with a lip folded 40 degrees), 1 a curved wing panel, 2 a stiffened
+        /// door skin (a plate with a ridge), 3 a wheel, 4 an L bracket with a boss, 5 an exhaust pipe.
+        /// </summary>
+        static Mesh[] DebrisMeshes()
+        {
+            var meshes = new Mesh[6];
+            var b = new ProcMeshBuilder(1);
+            var id = Matrix4x4.identity;
+            b.Box(id, 0, Vector3.zero, new Vector3(0.9f, 0.03f, 0.6f));
+            b.Box(Matrix4x4.TRS(new Vector3(0f, 0f, 0.3f), Quaternion.Euler(-40f, 0f, 0f), Vector3.one), 0, new Vector3(0f, 0f, 0.12f), new Vector3(0.9f, 0.03f, 0.24f));
+            meshes[0] = b.ToMesh("DebrisPanelBent");
+            b.Clear();
+            for (int k = 0; k < 5; k++)   // five strips round a 0.55 m arc: a wing or a bumper corner
+            {
+                float a = (k - 2) * 22f;
+                var rot = Quaternion.Euler(a, 0f, 0f);
+                b.Box(Matrix4x4.TRS(rot * new Vector3(0f, 0.55f, 0f) - new Vector3(0f, 0.55f, 0f), rot, Vector3.one), 0, Vector3.zero, new Vector3(0.7f, 0.03f, 0.22f));
+            }
+            meshes[1] = b.ToMesh("DebrisPanelCurved");
+            b.Clear();
+            b.Box(id, 0, Vector3.zero, new Vector3(0.75f, 0.03f, 0.5f));
+            b.Box(id, 0, new Vector3(0f, 0.035f, 0.1f), new Vector3(0.75f, 0.04f, 0.05f));
+            b.Box(id, 0, new Vector3(0.33f, 0.035f, 0f), new Vector3(0.05f, 0.04f, 0.5f));
+            meshes[2] = b.ToMesh("DebrisPanelDoor");
+            b.Clear();
+            var side = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0f, 0f, 90f), Vector3.one);   // axle along x
+            b.Cylinder(side, 0, Vector3.zero, 0.32f, 0.22f, 14);
+            meshes[3] = b.ToMesh("DebrisWheel");
+            b.Clear();
+            b.Box(id, 0, new Vector3(0.12f, 0f, 0f), new Vector3(0.36f, 0.06f, 0.08f));
+            b.Box(id, 0, new Vector3(-0.03f, 0.12f, 0f), new Vector3(0.06f, 0.3f, 0.08f));
+            b.Cylinder(side, 0, new Vector3(0.24f, 0.03f, 0f), 0.07f, 0.12f, 8);   // `side` maps (x, y, z) to (-y, x, z): the boss tops the upright
+            meshes[4] = b.ToMesh("DebrisBracket");
+            b.Clear();
+            b.Cylinder(Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(90f, 0f, 0f), Vector3.one), 0, Vector3.zero, 0.05f, 0.75f, 8);
+            b.Cylinder(Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(90f, 0f, 0f), Vector3.one), 0, new Vector3(0f, 0.4f, 0f), 0.09f, 0.18f, 10);
+            meshes[5] = b.ToMesh("DebrisPipe");
+            return meshes;
+        }
+
+        /// <summary>T5: a smoke puff (white; the material tints it): a soft round falloff broken up by two octaves of value noise, so overlapping
+        /// puffs build a billowing column instead of a stack of discs. Deterministic (<paramref name="seed"/>).</summary>
+        static Texture2D SmokePuff(int s, int seed)
+        {
+            var rnd = new System.Random(seed);
+            float[,] lo = new float[9, 9], hi = new float[17, 17];
+            for (int y = 0; y < 9; y++) for (int x = 0; x < 9; x++) lo[x, y] = (float)rnd.NextDouble();
+            for (int y = 0; y < 17; y++) for (int x = 0; x < 17; x++) hi[x, y] = (float)rnd.NextDouble();
+            float Sample(float[,] g, int n, float u, float v)
+            {
+                float fx = u * n, fy = v * n;
+                int x0 = Mathf.Min(n - 1, (int)fx), y0 = Mathf.Min(n - 1, (int)fy);
+                float tx = Mathf.SmoothStep(0f, 1f, fx - x0), ty = Mathf.SmoothStep(0f, 1f, fy - y0);
+                return Mathf.Lerp(Mathf.Lerp(g[x0, y0], g[x0 + 1, y0], tx), Mathf.Lerp(g[x0, y0 + 1], g[x0 + 1, y0 + 1], tx), ty);
+            }
+            var tex = new Texture2D(s, s, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "CombatSmokePuff" };
+            for (int y = 0; y < s; y++)
+                for (int x = 0; x < s; x++)
+                {
+                    float u = (x + 0.5f) / s, v = (y + 0.5f) / s;
+                    float d = Vector2.Distance(new Vector2(u, v), new Vector2(0.5f, 0.5f)) * 2f;
+                    float noise = 0.65f * Sample(lo, 8, u, v) + 0.35f * Sample(hi, 16, u, v);
+                    float edge = Mathf.Clamp01(1f - d * (0.85f + 0.3f * noise));   // a ragged rim
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(edge * edge * (0.45f + 0.75f * noise))));
+                }
+            tex.Apply();
+            return tex;
         }
 
         /// <summary>A soft round dot (white, alpha falling to 0 at the edge), as the nitro ring and the spray mist do.</summary>
@@ -423,7 +524,10 @@ namespace VeyraCity.Gameplay
                 if (speed < 1e-3f) continue;
                 Vector3 dir = b.Vel / speed;
                 Vector3 toCam = camPos - b.Pos;
-                float width = Mathf.Max(profile.TracerWidth, toCam.magnitude * MinWidthPerMetre);
+                // T5: a bolt forms over its first BoltFormMetres (40 % of its width at the barrel), so a fresh shot's head is not a second
+                // flash over the turret in the chase view
+                float formed = Mathf.Lerp(0.4f, 1f, Mathf.Clamp01(b.Travelled / BoltFormMetres));
+                float width = Mathf.Max(profile.TracerWidth * formed, toCam.magnitude * MinWidthPerMetre);
                 Vector3 up = toCam - dir * Vector3.Dot(toCam, dir);   // the ribbon's face toward the camera
                 if (up.sqrMagnitude < 1e-6f) up = Mathf.Abs(dir.y) < 0.9f ? Vector3.up : Vector3.forward;
                 b.T.SetPositionAndRotation(b.Pos, Quaternion.LookRotation(dir, up));
@@ -502,29 +606,54 @@ namespace VeyraCity.Gameplay
             }
         }
 
+        /// <summary>
+        /// T5: how the muzzle flash looks from a camera at <paramref name="camPos"/> looking along <paramref name="camFwd"/>. Directional: full
+        /// strength seen from the side or the front, down to <see cref="FlashBehindStrength"/> seen from behind the barrel (the chase view of our
+        /// own shot, where the old flash covered the road and the target at the middle of the screen). <paramref name="size"/> is capped so the
+        /// flash never covers more than <see cref="FlashMaxScreen"/> of the screen height at <paramref name="fovDeg"/>.
+        /// </summary>
+        public static void FlashLook(Vector3 muzzle, Vector3 direction, Vector3 camPos, Vector3 camFwd, float fovDeg, out float strength, out float size)
+        {
+            Vector3 toFlash = muzzle - camPos;
+            float dist = toFlash.magnitude;
+            float behind = dist > 1e-3f ? Mathf.Clamp01(Vector3.Dot(direction, toFlash / dist)) : 1f;   // 1: the barrel points straight away from the camera
+            bool inView = Vector3.Dot(camFwd, toFlash) > 0f;
+            strength = Mathf.Lerp(1f, FlashBehindStrength, behind * behind);
+            float cap = inView ? FlashMaxScreen * 2f * dist * Mathf.Tan(0.5f * Mathf.Clamp(fovDeg, 20f, 120f) * Mathf.Deg2Rad) : MuzzleFlashSize;
+            size = Mathf.Min(MuzzleFlashSize, cap);
+        }
+
         /// <summary>Muzzle flash, light and shot sound. CB16: a soft flash about a metre across (<see cref="MuzzleFlashSize"/>) with a
-        /// smaller tongue along the shot and a hot core at the barrel, for <see cref="MuzzleFlashSeconds"/> (at least 3 frames at 60 fps).</summary>
+        /// smaller tongue along the shot and a hot core at the barrel, for <see cref="MuzzleFlashSeconds"/> (at least 3 frames at 60 fps).
+        /// T5: directional and capped on screen (<see cref="FlashLook"/>): most of it is a tongue out along the barrel, and the light dims
+        /// with it, so our own chase view keeps the target and the tracer readable through the flash.</summary>
         public void Muzzle(Vector3 position, Vector3 direction)
         {
             MuzzleFlashes++;
             LastMuzzle = position;
+            float strength = 1f, size = MuzzleFlashSize;
+            var cam = Camera.main;
+            if (cam != null) FlashLook(position, direction, cam.transform.position, cam.transform.forward, cam.fieldOfView, out strength, out size);
+            LastFlashStrength = strength;
+            LastFlashSize = size;
+            byte c = (byte)Mathf.RoundToInt(255f * strength);
             var ep = new ParticleSystem.EmitParams
             {
-                position = position + direction * 0.2f, velocity = Vector3.zero, startSize = MuzzleFlashSize, startLifetime = MuzzleFlashSeconds,
-                startColor = new Color32(255, 255, 255, 255), applyShapeToPosition = false,
+                position = position + direction * 0.05f, velocity = Vector3.zero, startSize = size * 0.4f, startLifetime = MuzzleFlashSeconds,
+                startColor = new Color32(c, c, c, 255), applyShapeToPosition = false,   // additive: the colour sets the strength (alpha would square it)
             };
-            glow.Emit(ep, 1);
-            ep.position = position + direction * 0.6f;
-            ep.startSize = MuzzleFlashSize * 0.55f;
-            glow.Emit(ep, 1);
-            ep.position = position + direction * 0.05f;
-            ep.startSize = MuzzleFlashSize * 0.4f;
-            glow.Emit(ep, 1);
+            glow.Emit(ep, 1);   // the hot core at the barrel
+            ep.position = position + direction * 0.35f;
+            ep.startSize = size * 0.75f;
+            glow.Emit(ep, 1);   // the flash, pushed out along the shot
+            ep.position = position + direction * 0.9f;
+            ep.startSize = size * 0.5f;
+            glow.Emit(ep, 1);   // the tongue
             flashLight.transform.position = position + direction * MuzzleLightAhead;
             flashAge = 0f;
             flashLength = MuzzleFlashSeconds;
-            flashPeak = FlashIntensity;
-            flashLight.intensity = FlashIntensity;
+            flashPeak = FlashIntensity * strength;
+            flashLight.intensity = flashPeak;
             flashLight.enabled = true;
             if (Application.isPlaying)
             {
@@ -612,9 +741,9 @@ namespace VeyraCity.Gameplay
         /// CB 3.3: a wrecked car: a big flash and a burst of sparks at the hit, then smoke from the engine bay until the
         /// car is pooled or destroyed. Up to <see cref="SmokeSlots"/> cars smoke at once; the oldest gives way. CB17: also a fireball,
         /// a shockwave ring of dust along the ground, pooled debris (Debris layer), and flames from the engine bay for
-        /// <see cref="FireSeconds"/>.
+        /// <see cref="FireSeconds"/>. T5: the debris is car parts, the panels in <paramref name="paint"/> (the wreck's own paint, else grey).
         /// </summary>
-        public void Wreck(Transform car, Vector3 point)
+        public void Wreck(Transform car, Vector3 point, Color? paint = null)
         {
             Destructions++;
             var ep = new ParticleSystem.EmitParams
@@ -653,7 +782,16 @@ namespace VeyraCity.Gameplay
                 ring.startLifetime = Random.Range(0.4f, 0.55f);
                 dust.Emit(ring, 1);
             }
-            for (int i = 0; i < DebrisPerWreck; i++) ThrowDebris(point);
+            var pc = paint ?? new Color(0.45f, 0.45f, 0.47f, 1f);
+            // T5: the pieces start clear above the wreck's own colliders: the bigger panels thrown from inside its roof shoved it
+            // (depenetration), and CB 5.2 allows a wreck only the small bounded push of a hit
+            float top = point.y + 1f;
+            if (car != null)
+            {
+                car.GetComponentsInChildren(false, wreckColliders);
+                foreach (var c in wreckColliders) if (!c.isTrigger) top = Mathf.Max(top, c.bounds.max.y + DebrisClearance);
+            }
+            for (int i = 0; i < DebrisPerWreck; i++) ThrowDebris(point, top, i < PanelsPerWreck, pc);
             if (car == null) return;
             for (int i = 0; i < SmokeSlots; i++)
                 if (smokers[i] == car) { if (fireLeft[i] <= 0f) Burning++; fireLeft[i] = FireSeconds; return; }   // already smoking: burns again
@@ -667,18 +805,26 @@ namespace VeyraCity.Gameplay
             smokeNext = (smokeNext + 1) % SmokeSlots;
         }
 
-        /// <summary>CB17: lends out the next debris piece (round-robin), thrown up and out from above the wreck's hit point.</summary>
-        void ThrowDebris(Vector3 point)
+        /// <summary>CB17: lends out the next debris piece (round-robin), thrown up and out from above the wreck's hit point. T5: a body panel
+        /// wearing <paramref name="paint"/> (scuffed a little darker, by property block) or a mechanical part, at 80-120 % of its size.</summary>
+        void ThrowDebris(Vector3 point, float startY, bool panel, Color paint)
         {
-            int k = debrisNext;
-            debrisNext = (debrisNext + 1) % debris.Length;
+            int k;
+            if (panel) { k = panelNext; panelNext = (panelNext + 1) % DebrisPanels; }
+            else { k = partNext; partNext = partNext + 1 >= debris.Length ? DebrisPanels : partNext + 1; }
             var rb = debris[k];
             var t = rb.transform;
             if (!rb.gameObject.activeSelf) DebrisActive++;
             debrisAge[k] = 0f;
+            if (panel && rb.TryGetComponent<MeshRenderer>(out var mr))
+            {
+                debrisPaint.SetColor(BaseColor, Color.Lerp(paint, Color.black, Random.Range(0.05f, 0.3f)));
+                mr.SetPropertyBlock(debrisPaint);
+            }
+            LastDebrisPaint = paint;
             Vector2 flat = Random.insideUnitCircle.normalized;
-            t.localScale = new Vector3(Random.Range(0.12f, 0.35f), Random.Range(0.04f, 0.12f), Random.Range(0.12f, 0.4f));
-            t.SetPositionAndRotation(point + new Vector3(flat.x, 0f, flat.y) * 0.4f + Vector3.up * 1.0f, Random.rotation);
+            t.localScale = Vector3.one * Random.Range(0.8f, 1.2f);
+            t.SetPositionAndRotation(new Vector3(point.x, startY + Random.value * 0.6f, point.z) + new Vector3(flat.x, 0f, flat.y) * 0.4f, Random.rotation);
             rb.gameObject.SetActive(true);
             rb.position = t.position;
             rb.rotation = t.rotation;
@@ -759,7 +905,8 @@ namespace VeyraCity.Gameplay
                     if (fireLeft[i] > 0f) { fireLeft[i] = 0f; Burning--; }
                     continue;
                 }
-                if (fireLeft[i] > 0f)   // CB17: flames from the engine bay for the first FireSeconds
+                bool burning = fireLeft[i] > 0f;
+                if (burning)   // CB17: flames from the engine bay for the first FireSeconds
                 {
                     fireLeft[i] -= dt;
                     if (fireLeft[i] <= 0f) Burning--;
@@ -774,14 +921,28 @@ namespace VeyraCity.Gameplay
                         fire.Emit(flame, 1);
                     }
                 }
-                smokeDebt[i] += dt * SmokePerSecond;
+                else
+                {
+                    fireDebt[i] += dt * EmbersPerSecond;   // T5: embers glow in the engine bay after the flames die
+                    while (fireDebt[i] >= 1f)
+                    {
+                        fireDebt[i] -= 1f;
+                        flame.position = car.TransformPoint(new Vector3(Random.Range(-0.45f, 0.45f), 0.75f, Random.Range(0.7f, 1.5f)));
+                        flame.velocity = Vector3.up * Random.Range(0.4f, 1f) + Random.insideUnitSphere * 0.2f;
+                        flame.startSize = Random.Range(0.18f, 0.35f);
+                        flame.startLifetime = Random.Range(0.4f, 0.8f);
+                        fire.Emit(flame, 1);
+                    }
+                }
+                smokeDebt[i] += dt * (burning ? BurningSmokePerSecond : SmokePerSecond);
                 while (smokeDebt[i] >= 1f)
                 {
                     smokeDebt[i] -= 1f;
                     puff.position = car.TransformPoint(new Vector3(Random.Range(-0.4f, 0.4f), 0.9f, 1.2f));   // engine bay
-                    puff.velocity = Vector3.up * Random.Range(1.2f, 2.2f) + Random.insideUnitSphere * 0.4f;
-                    puff.startSize = Random.Range(1f, 1.8f);
-                    puff.startLifetime = Random.Range(2.2f, 3.4f);
+                    puff.velocity = Vector3.up * (burning ? Random.Range(2f, 3.2f) : Random.Range(1.2f, 2.2f)) + Random.insideUnitSphere * 0.4f;
+                    puff.startSize = burning ? Random.Range(1.7f, 2.9f) : Random.Range(1f, 1.8f);
+                    puff.rotation = Random.Range(0f, 360f);   // T5: the noisy puffs never line up
+                    puff.startLifetime = burning ? Random.Range(3f, 4.2f) : Random.Range(2.2f, 3.4f);
                     smoke.Emit(puff, 1);
                 }
             }
@@ -799,12 +960,13 @@ namespace VeyraCity.Gameplay
             Kill(boltMesh);
             Kill(headMesh);
             Kill(discMesh);
-            Kill(debrisMesh);
+            if (debrisMeshes != null) foreach (var m in debrisMeshes) Kill(m);
             Kill(glowMat);
             Kill(sparkMat);
             Kill(smokeMat);
             Kill(dustMat);
             Kill(softDot);
+            Kill(smokeTex);
             Kill(tracerTex);
             Kill(zap);
             Kill(crack);
