@@ -53,14 +53,17 @@ function Read-SlotLock {
     catch { return 'busy' }
 }
 
-# whether the process with this PID is this process or one of its ancestors
+# whether the process with this PID is this process or one of its ancestors. A parent is always older than its child: when a
+# process's parent has exited, Windows may give that PID to a new process (2026-12-01: a launcher PowerShell exited and a child of
+# the other lane's Unity build got its PID, so this lane's build counted as nested inside that lane's holder); a "parent" created
+# after its child is such a reuse and ends the walk.
 function Test-SlotAncestor([int]$ProcessId) {
-    $id = $PID
-    for ($depth = 0; $depth -lt 25 -and $id -gt 0; $depth++) {
-        if ($id -eq $ProcessId) { return $true }
-        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue
-        if ($null -eq $p) { return $false }
-        $id = [int]$p.ParentProcessId
+    $p = Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction SilentlyContinue
+    for ($depth = 0; $depth -lt 25 -and $null -ne $p; $depth++) {
+        if ([int]$p.ProcessId -eq $ProcessId) { return $true }
+        $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$p.ParentProcessId)" -ErrorAction SilentlyContinue
+        if ($null -eq $parent -or $parent.CreationDate -gt $p.CreationDate) { return $false }
+        $p = $parent
     }
     $false
 }
