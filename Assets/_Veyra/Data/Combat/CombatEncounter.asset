@@ -1,0 +1,79 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a055517a302cdfc4d9cdd8731a7a4572, type: 3}
+  m_Name: CombatEncounter
+  m_EditorClassIdentifier: VeyraCity.Gameplay::VeyraCity.Gameplay.CombatEncounterProfile
+  TuningVersion: 3
+  FirstWave: 2
+  MaxHostiles: 4
+  SkillFirst: 0.35
+  SkillPerWave: 0.15
+  SkillMax: 0.95
+  WaveBreakSeconds: 6
+  SpawnInterval: 0.7
+  SpawnMin: 125
+  SpawnMax: 200
+  SpawnSpacing: 50
+  DespawnDistance: 450
+  DespawnAfter: 6
+  WreckClearSeconds: 8
+  ReplaceAfter: 4
+  CashPerKill: 300
+  XpPerKill: 40
+  CashPerWave: 500
+  XpPerWave: 80
+  WeaponConeDeg: 24
+  WeaponShotsPerSecond: 7
+  WeaponScorchMarks: 12
+  Paints:
+  - {r: 0.06, g: 0.06, b: 0.065, a: 1}
+  - {r: 0.55, g: 0.03, b: 0.04, a: 1}
+  - {r: 0.16, g: 0.02, b: 0.2, a: 1}
+  - {r: 0.2, g: 0.21, b: 0.23, a: 1}
+  ArenaHostiles: 3
+  ArenaSkill: 0.55
+  Driver:
+    EngageRange: 100
+    EngageAlways: 40
+    HoldGapLow: 38
+    HoldGapHigh: 24
+    FireConeDeg: 24
+    FireRange: 120
+    ReactionLow: 0.9
+    ReactionHigh: 0.25
+    AimErrorLow: 3.2
+    AimErrorHigh: 0.9
+    BurstStop: 0.1
+    BurstStartLow: 0.95
+    BurstStartHigh: 0.6
+    EvadeBelow: 0.3
+    EvadeSeconds: 7
+    TopSpeed: 31
+    GripLow: 0.7
+    GripHigh: 0.9
+    StuckSpeed: 1.2
+    StuckAfter: 1.1
+    RecoverSeconds: 1.6
+    LookBase: 6
+    LookSeconds: 2
+    LookRadius: 0.8
+    CatchUpBeyond: 110
+    CatchUpTopScale: 1.08
+    PassEveryLow: 14
+    PassEveryHigh: 8
+    PassSeconds: 6
+    PassLead: 9
+    LaneShift: 3.4
+    OvertakeBelow: 3
+    OvertakeSeconds: 2.5
+    OvertakeSpeed: 11
+    AheadEaseOff: 6

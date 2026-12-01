@@ -112,11 +112,26 @@ namespace VeyraCity.EditorTools
                 EditorUtility.SetDirty(db);
                 log.AppendLine("database: Durability assigned");
             }
+            // T6: the free-roam hostile fight's tuning, the same way
+            var encounter = AssetDatabase.LoadAssetAtPath<CombatEncounterProfile>(EncounterPath);
+            if (encounter == null)
+            {
+                encounter = ScriptableObject.CreateInstance<CombatEncounterProfile>();
+                AssetDatabase.CreateAsset(encounter, EncounterPath);
+                log.AppendLine("encounter: created " + EncounterPath + " (code defaults)");
+            }
+            if (db != null && db.CombatEncounter == null)
+            {
+                db.CombatEncounter = encounter;
+                EditorUtility.SetDirty(db);
+                log.AppendLine("database: CombatEncounter assigned");
+            }
             AssetDatabase.SaveAssets();
             return profile;
         }
 
         public const string DurabilityPath = "Assets/_Veyra/Data/Combat/VehicleDurability.asset";
+        public const string EncounterPath = "Assets/_Veyra/Data/Combat/CombatEncounter.asset";
 
         static bool Check()
         {
