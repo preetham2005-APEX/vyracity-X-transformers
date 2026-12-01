@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using UnityEditor;
+using UnityEngine;
 using VeyraCity.Gameplay;
 using VeyraCity.World;
 
@@ -32,6 +33,34 @@ namespace VeyraCity.Tests
             Assert.Greater(sl.Traffic(2), 0f, "Medium is not an empty city");
             Assert.Greater(sl.Parked(2), 0f);
             Assert.AreEqual(0.8f, sl.CombatTestTrafficDensity, 1e-4f, "the combat playtest keeps the old Medium, explicitly");
+        }
+
+        /// <summary>W1 (the user: "reduce the traffic even more"): every level is at most 55 % of v1 (T1b), the player's road gets
+        /// fewer, wider-spaced spawns, the levels stay ordered, and Medium still has about 12 moving and up to 16 parked cars.</summary>
+        [Test]
+        public void StreetLife_IsAtMost55PercentOfV1_AndMediumIsNotEmpty()
+        {
+            var sl = AssetDatabase.LoadAssetAtPath<GameDatabase>("Assets/_Veyra/Data/GameDatabase.asset").StreetLife;
+            float[] v1Traffic = { 0f, 0.2f, 0.38f, 0.58f }, v1Parked = { 0f, 0.12f, 0.2f, 0.3f };
+            int[] v1Max = { 0, 20, 33, 50 };
+            Assert.GreaterOrEqual(sl.TuningVersion, 2, "version bumped");
+            for (int level = 1; level < 4; level++)
+            {
+                Assert.LessOrEqual(sl.Traffic(level), 0.55f * v1Traffic[level] + 1e-4f, $"traffic, level {level}");
+                Assert.LessOrEqual(sl.Parked(level), 0.55f * v1Parked[level] + 1e-4f, $"parked occupancy, level {level}");
+                Assert.LessOrEqual(sl.ParkedMax(level), Mathf.CeilToInt(0.55f * v1Max[level]), $"parked cars at once, level {level}");
+                if (level > 1)
+                {
+                    Assert.Greater(sl.Traffic(level), sl.Traffic(level - 1), $"traffic grows with the level ({level})");
+                    Assert.Greater(sl.Parked(level), sl.Parked(level - 1), $"parked grows with the level ({level})");
+                }
+            }
+            Assert.LessOrEqual(sl.OwnRoadShare, 0.15f + 1e-4f, "spawns on the player's own road");
+            Assert.Greater(sl.OwnRoadSpacing, 70f, "wider spacing on the player's own road than v1");
+            const int Medium = 2;
+            Assert.GreaterOrEqual(sl.Traffic(Medium) * sl.TrafficMaxCars, 10f, "Medium keeps about 12 moving cars");
+            Assert.GreaterOrEqual(sl.ParkedMax(Medium), 12, "Medium keeps parked cars");
+            Assert.AreEqual(0.8f, sl.CombatTestTrafficDensity, 1e-4f, "the combat playtest keeps its own street life");
         }
     }
 }

@@ -66,13 +66,17 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   everything passes except R_STREETS heights (BUG-195: two single-sample traffic outliers, world lane, not T5). Left: bonnets with a steep
   front slope (v12_goblin, ardente_furia, nordvik_hex) show little bonnet (a `Cam_Hood` empty per model would place them); BUG-251
   (a parked car rammed at speed is lifted over the Kite's low nose; world lane).
+- **W1 committed** (2026-12-01; PROJECT_STATUS row "W1"): even less street life, `StreetLifeProfile` v2 (Medium about 12 moving cars, 16 parked;
+  own-road share 0.15; 220 m spacing on the player's road, which is what sets the oncoming passes). R_STREETS before -> after: live traffic 51 %,
+  traffic within 150 m 41 %, oncoming passes 14 %, parked 48 %. Evidence `Logs/W1/`, `Screenshots/2026-12-01_W1/`. The QA routes and R_STREETS now
+  pass `-quality PC_Medium` (an automated run otherwise takes the quality the last run of either build saved).
 
 ## Next
 - **LANES (the user's request, 2026-12-01):** two Claude Code sessions in parallel. This one ("veyra-world", `D:\VeyraCity`,
   `feature/vehicle-combat`) keeps the world cards and integrates; "veyra-combat" works in the worktree `D:\VeyraCity-combat`
   (`feature/combat-2b`) on T5 and T6. One heavy process (Unity, build, game) at a time across both: `Tools/heavy_slot.ps1`.
   Coordination: `D:\VeyraCoord\BOARD.md`. Then T4 (D5 rollout, then the rest) here; T7 after T5 and T6 are merged.
-- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each: **W1** even less street life
+- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each (W1 done; the T6 merge comes before W2): **W1** even less street life
   (`StreetLifeProfile` v2: about 12 moving and 16 parked cars at Medium, own-road share about 15 %; R_STREETS before / after, each
   measure <= 55 %); **W2** about 40 % fewer trees by a seeded, re-runnable thinning rule (no bald patches), and every tree a car can
   reach with a static trunk capsule sized from its trunk (a 60 km/h hit stops the car, no launch); **W3** tunnels that look like
