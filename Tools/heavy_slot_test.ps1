@@ -45,7 +45,7 @@ Exit-HeavySlot
 Check ($null -eq (Holder)) 'release frees the slot'
 
 # 3. a .cmd holder: acquire and release from the command line, held for the cmd.exe
-cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File `"$tools\heavy_slot.ps1`" -Action Acquire -Job cmdjob -HolderParent && powershell -NoProfile -ExecutionPolicy Bypass -File `"$tools\heavy_slot.ps1`" -Action Status > `"$dir\status.txt`" && powershell -NoProfile -ExecutionPolicy Bypass -File `"$tools\heavy_slot.ps1`" -Action Release -HolderParent" | Out-Null
+cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File `"$tools\heavy_slot.ps1`" -Action Acquire -Lane world -Job cmdjob -HolderParent && powershell -NoProfile -ExecutionPolicy Bypass -File `"$tools\heavy_slot.ps1`" -Action Status > `"$dir\status.txt`" && powershell -NoProfile -ExecutionPolicy Bypass -File `"$tools\heavy_slot.ps1`" -Action Release -HolderParent" | Out-Null
 Check ((Get-Content "$dir\status.txt" -Raw) -match 'holder: world/cmdjob') 'a .cmd script holds the slot while it runs'
 Check ($null -eq (Holder)) 'and releases it at its end'
 
