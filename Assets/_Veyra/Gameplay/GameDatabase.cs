@@ -46,6 +46,8 @@ namespace VeyraCity.Gameplay
         public VehicleDurabilityProfile Durability;
         [Tooltip("T1b: traffic and parked cars per Settings level (null = the pre-T1b code values)")]
         public VeyraCity.World.StreetLifeProfile StreetLife;
+        [Tooltip("T6: the free-roam hostile fight: waves, spawning, rewards, the hostiles' weapon and driver (null = code defaults)")]
+        public CombatEncounterProfile CombatEncounter;
 
         public CarEntry Car(string id)
         {
