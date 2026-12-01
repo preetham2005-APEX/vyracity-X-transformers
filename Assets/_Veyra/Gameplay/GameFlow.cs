@@ -139,7 +139,7 @@ namespace VeyraCity.Gameplay
             foreach (var arg in a)
             {
                 // Automated verification runs must keep ticking without focus and keep the window size they were given.
-                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg.StartsWith("-veyraCombatTest") || arg == "-veyraRaceStartTest" || arg == "-veyraShuntTest" || arg == "-veyraCameraTour" || arg == "-veyraTrafficRestTest" || arg == "-autotest") { automated = true; Application.runInBackground = true; }
+                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg.StartsWith("-veyraCombatTest") || arg.StartsWith("-veyraCombatArena") || arg == "-veyraRaceStartTest" || arg == "-veyraShuntTest" || arg == "-veyraCameraTour" || arg == "-veyraTrafficRestTest" || arg == "-autotest") { automated = true; Application.runInBackground = true; }
                 if (arg.StartsWith("-screen-")) keepDisplay = true;
             }
             cam = chaseCamera != null ? chaseCamera.GetComponent<Camera>() : Camera.main;
@@ -1038,6 +1038,8 @@ namespace VeyraCity.Gameplay
         float resetHold, stuckToastNext;
         bool resetHoldDone;
         internal ScriptedCombat combatTrigger;   // QA: the -veyraCombatTest playtest's trigger (or a QaScenarios one), else null (the player's input)
+        /// <summary>T6: the HUD, for the encounter director.</summary>
+        internal HudController Hud => hud;
 
         /// <summary>P0 QA: a catalog car with the full runtime build (paint, lean, shadow, damage, lamps) but no driver, at <paramref name="pose"/>.</summary>
         internal VehicleController QaSpawnCar(string carId, Pose pose)
@@ -1477,7 +1479,7 @@ namespace VeyraCity.Gameplay
             wreckedRoutine = null;
         }
 
-        VehicleController SpawnCar(CarEntry entry, VehicleDefinition def, Color paint, Pose pose, bool interpolate)
+        internal VehicleController SpawnCar(CarEntry entry, VehicleDefinition def, Color paint, Pose pose, bool interpolate)   // T6: hostiles spawn through it too
         {
             GameObject template = entry.Model;
             GameObject temp = null;
@@ -1773,7 +1775,7 @@ namespace VeyraCity.Gameplay
             return (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)) || (gp != null && gp.dpad.up.wasPressedThisFrame);
         }
 
-        void UpdateWallet() => hud.SetWallet($"{UIKit.Money(save.Cash)}     LV {save.Level}");
+        internal void UpdateWallet() => hud.SetWallet($"{UIKit.Money(save.Cash)}     LV {save.Level}");
 
         // ------------------------------------------------------------------ pause / reset
         /// <summary>M (or the gamepad View button) opens the full-screen map in free roam and races and pauses the game;
