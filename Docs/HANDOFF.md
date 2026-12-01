@@ -58,17 +58,30 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
 - **T4 stage 2 (the rest of the city) committed** (2026-12-01; PROJECT_STATUS row "T4 stage 2"): profile v3, all districts, 122.9 km
   widened; every check passed, R_STREETS passes outright (BUG-193 confirmed fixed); BUG-183 Fixed. Residual BUG-194 (A19's edge).
   Evidence `Logs/RD4/rest/`, `Screenshots/2026-11-30_RD4/rest_*`.
+- **T5 merged** (2026-12-01, 0363e6b6a = the combat lane's 4383875f4; PROJECT_STATUS row "T5"): combat polish. Capped directional muzzle
+  flash, bigger hit / kill markers, car-part debris (pooled), crash damage v2 (tuning `Data/Combat/VehicleDurability.asset`: none up to
+  7 m/s, 5 per m/s, cap 60, player x0.8, one window per crash), bonnet eye 0.25 m over the visible body, chase-camera collision static
+  only. Re-run its checks: `powershell -ExecutionPolicy Bypass -File Logs\T5\run.ps1 -Stages tests|after|<stage>[,...] -Out <dir>` (stages
+  editmode, playmode, build, harness, combat, combatday (13:00), tour). Integration regression `Logs/MERGE_T5/` (`chain.ps1` there):
+  everything passes except R_STREETS heights (BUG-195: two single-sample traffic outliers, world lane, not T5). Left: bonnets with a steep
+  front slope (v12_goblin, ardente_furia, nordvik_hex) show little bonnet (a `Cam_Hood` empty per model would place them); BUG-251
+  (a parked car rammed at speed is lifted over the Kite's low nose; world lane).
 
 ## Next
 - **LANES (the user's request, 2026-12-01):** two Claude Code sessions in parallel. This one ("veyra-world", `D:\VeyraCity`,
   `feature/vehicle-combat`) keeps the world cards and integrates; "veyra-combat" works in the worktree `D:\VeyraCity-combat`
   (`feature/combat-2b`) on T5 and T6. One heavy process (Unity, build, game) at a time across both: `Tools/heavy_slot.ps1`.
   Coordination: `D:\VeyraCoord\BOARD.md`. Then T4 (D5 rollout, then the rest) here; T7 after T5 and T6 are merged.
-- **Next in this lane:** merge the combat lane's cards as they are reported (board: `D:\VeyraCoord\BOARD.md`; T5, T6), then **T7**
-  (frame rate: MSAA vs TAA/STP, stop `ApplySettings` writing the URP asset; ≥ 60 fps, p99 ≤ 20 ms in Release) on the merged branch.
+- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each: **W1** even less street life
+  (`StreetLifeProfile` v2: about 12 moving and 16 parked cars at Medium, own-road share about 15 %; R_STREETS before / after, each
+  measure <= 55 %); **W2** about 40 % fewer trees by a seeded, re-runnable thinning rule (no bald patches), and every tree a car can
+  reach with a static trunk capsule sized from its trunk (a 60 km/h hit stops the car, no launch); **W3** tunnels that look like
+  tunnels (portal cuts in the terrain, headwalls, an inside shell with lights; close BUG-049). The combat lane's **T6** merges at a card
+  boundary when reported (board: `D:\VeyraCoord\BOARD.md`), then **T7** (frame rate: MSAA vs TAA/STP, stop `ApplySettings` writing the
+  URP asset; ≥ 60 fps, p99 ≤ 20 ms in Release) on the merged branch.
   Road widths after any future data change: `Logs\RD4\rest_all.ps1` (derive, scoped chain, checks, build, routes, streets, looks, tests).
-- Deferred S2 (below), then the polish items: bigger hit ticks, bonnet eye vs convex hulls, camera collision vs kinematic bodies,
-  crash-damage tuning for human play (the autopilot wrecked itself at Δv 10-23 m/s in CB11), enemies that fight back (BUG-181).
+- Deferred S2 (below). The polish items are done in T5 (hit ticks, bonnet eye, camera collision, crash damage); enemies that fight
+  back (BUG-181) are the combat lane's T6.
 
 ## Closed: S2 — the Phase-1 road defects (T3, 2026-12-01)
 "All three routes pass their driving rules" holds since T3: BUG-052 (H2 spawn) and BUG-187 (A1 crest onto R1) are fixed in
