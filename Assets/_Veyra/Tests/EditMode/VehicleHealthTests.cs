@@ -37,7 +37,7 @@ namespace VeyraCity.Tests
         {
             using var h = Make();
             var p = ScriptableObject.CreateInstance<VehicleDurabilityProfile>();
-            p.WeaponHitDamage = 20f;   // 80 Healthy, 60 Healthy, 40 Damaged, 20 Critical, 0 Destroyed
+            p.CarWeaponHitDamage = 20f;   // a drivable car (T6): 80 Healthy, 60 Healthy, 40 Damaged, 20 Critical, 0 Destroyed
             try
             {
                 var health = h.Vehicle.gameObject.AddComponent<VehicleHealth>();
@@ -74,7 +74,7 @@ namespace VeyraCity.Tests
         {
             using var h = Make();
             var p = ScriptableObject.CreateInstance<VehicleDurabilityProfile>();
-            p.WeaponHitDamage = 100f;
+            p.CarWeaponHitDamage = 100f;
             try
             {
                 var health = h.Vehicle.gameObject.AddComponent<VehicleHealth>();

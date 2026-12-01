@@ -2,14 +2,14 @@ using System.Collections.Generic;
 using UnityEngine;
 using VeyraCity.World;
 
-namespace VeyraCity.UI
+namespace VeyraCity.World
 {
     /// <summary>
     /// Road network as a graph for GPS routing (the world map's waypoint route; GTA V's purple line). Nodes are road ends and
     /// at-grade junctions: road ends touching another road, and crossings of two roads' centre lines found with a 60 m segment
     /// grid (crossings more than 3 m apart in height are bridges, not junctions). Edges are the road stretches between
     /// consecutive junctions, so a route can be drawn back along the real road curves. A* with a straight-line heuristic.
-    /// Built once on first use (~a few hundred ms for the whole city).
+    /// Built once on first use (~a few hundred ms for the whole city). T6 (AI1): in the World assembly, so the hostile AI routes with it too.
     /// </summary>
     public static class RoadGraph
     {

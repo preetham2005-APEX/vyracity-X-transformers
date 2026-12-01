@@ -10,7 +10,7 @@ namespace VeyraCity.Gameplay
     [CreateAssetMenu(menuName = "Veyra/Vehicle Durability Profile", fileName = "VehicleDurability")]
     public sealed class VehicleDurabilityProfile : ScriptableObject
     {
-        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 2;
+        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 3;
 
         [Header("Health")]
         [Tooltip("Health of a drivable car (player, rivals), of a traffic car and of a parked car")]
@@ -20,9 +20,14 @@ namespace VeyraCity.Gameplay
         [Tooltip("Engine power while Critical, share of normal")] [Range(0f, 1f)] public float CriticalPower = 0.55f;
 
         [Header("Damage")]
-        [Tooltip("Damage per weapon hit (4 hits take a traffic car's 100)")] public float WeaponHitDamage = 25f;
+        [Tooltip("Damage per weapon hit on a traffic or parked car (4 hits take a traffic car's 100)")] public float WeaponHitDamage = 25f;
+        // T6 (v3): drivable cars fight each other for seconds, not a quarter of a second: the cell pays for ~25 shots, then ~1.3 a second
+        [Tooltip("T6: damage per weapon hit on another drivable car (a hostile, a race rival): ~22 hits, 6-10 s of accurate fire")]
+        public float CarWeaponHitDamage = 4.5f;
+        [Tooltip("T6: damage per weapon hit on the player's car: one hostile's focused fire takes 15-25 s")]
+        public float PlayerWeaponHitDamage = 3f;
         // T5 (v2): v1 took 6 per m/s above 4 m/s, so ordinary bumps and wall touches at city speed cost a human 10-20 % each. A 50 km/h
-        // glancing wall hit is a velocity change of ~4-7 m/s and a 60 km/h head-on one ~17 m/s (CrashDamageTests in PlayMode)
+        // glancing wall hit is a velocity change of ~4-7 m/s and a 60 km/h head-on one ~17 m/s (CrashDamagePlayModeTests)
         [Tooltip("Collisions: no damage below this velocity change, m/s, then this much per m/s above it")]
         public float CrashDamageDv = 7f, CrashDamagePerDv = 5f;
         [Tooltip("T5: the most one collision can take (before the player's scale), so one crash never destroys a healthy car")]

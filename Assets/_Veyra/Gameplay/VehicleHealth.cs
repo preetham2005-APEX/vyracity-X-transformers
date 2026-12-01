@@ -92,8 +92,14 @@ namespace VeyraCity.Gameplay
             if (changed) Changed?.Invoke(this, State.Healthy);
         }
 
-        /// <summary>A weapon hit (<see cref="VehicleDurabilityProfile.WeaponHitDamage"/>). True on the hit that destroyed the car.</summary>
-        public bool TakeHit(Vector3 at) => profile != null && Damage(profile.WeaponHitDamage, at, "weapon hit");
+        /// <summary>A weapon hit: <see cref="VehicleDurabilityProfile.WeaponHitDamage"/> on traffic and parked cars, T6:
+        /// <see cref="VehicleDurabilityProfile.PlayerWeaponHitDamage"/> on the player, <see cref="VehicleDurabilityProfile.CarWeaponHitDamage"/>
+        /// on other drivable cars. True on the hit that destroyed the car.</summary>
+        public bool TakeHit(Vector3 at) => profile != null && Damage(WeaponDamage(profile, Type, IsPlayer), at, "weapon hit");
+
+        /// <summary>T6: one weapon hit's damage on a car of this kind.</summary>
+        public static float WeaponDamage(VehicleDurabilityProfile p, Kind kind, bool player) =>
+            kind != Kind.Car ? p.WeaponHitDamage : player ? p.PlayerWeaponHitDamage : p.CarWeaponHitDamage;
 
         void OnCollisionEnter(Collision c)
         {

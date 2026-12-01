@@ -73,6 +73,15 @@ namespace VeyraCity.UI
 
         /// <summary>CB19-Q: the weapon's state on the HUD.</summary>
         public enum WeaponHud { Stowed, Safe, Ready, Firing, CellLow }
+        /// <summary>T6: the live hostiles (set by the encounter director while a fight is on): how many, and the i-th one's point over its roof and health 0..1.</summary>
+        public System.Func<int> HostileCount;
+        public System.Func<int, (Vector3 point, float health01)> HostileAt;
+        const int HostileMarkers = 6;
+        readonly RectTransform[] hostileBars = new RectTransform[HostileMarkers], hostileArrows = new RectTransform[HostileMarkers];
+        readonly Image[] hostileFills = new Image[HostileMarkers];
+        RectTransform encounterPanel;
+        Text encounterText;
+        int shownWave = -1, shownKills = -1, shownLeft = -1;
         /// <summary>CB19-Q: combat feeds pushed by GameFlow (like <see cref="Damage"/>): hull health 0-1, the weapon cell 0-1, the weapon state,
         /// and the auto-aim lock (tracking something, its world point, inside the aim cone).</summary>
         public System.Func<float> Health01, Energy01;
@@ -141,6 +150,7 @@ namespace VeyraCity.UI
 
             BuildMinimap();
             BuildCombat();
+            BuildHostiles();
             // iteration 29: nested canvases so the moving minimap, the cluster's per-frame fills and the screen effects
             // each re-batch on their own instead of rebuilding the whole HUD every frame
             foreach (var t in new Transform[] { clusterRoot, minimapRoot, gpsPanel, speedLines != null ? speedLines.transform : null,
@@ -837,6 +847,107 @@ namespace VeyraCity.UI
         /// on the auto-aim target (red inside the aim cone), white hit and red kill markers around the reticle, and four damage-direction
         /// arcs (front, right, back, left) that flash when the car takes damage.
         /// </summary>
+        /// <summary>T6: the wave and kill counter under the wallet while a hostile fight is on.</summary>
+        public void SetEncounter(bool on, int wave, int kills, int left)
+        {
+            if (encounterPanel == null) return;
+            if (encounterPanel.gameObject.activeSelf != on) encounterPanel.gameObject.SetActive(on);
+            if (!on || (wave == shownWave && kills == shownKills && left == shownLeft)) return;
+            shownWave = wave; shownKills = kills; shownLeft = left;
+            encounterText.text = $"WAVE {wave}   KILLS {kills}   HOSTILES {left}";
+        }
+
+        /// <summary>
+        /// T6: where an off-screen marker goes for a point at screen position <paramref name="screen"/> (z &lt; 0 when behind the camera): on an
+        /// ellipse <paramref name="inset"/> px inside the screen edge, in the point's direction from the centre (mirrored when behind), and the
+        /// angle (degrees, 0 = up, clockwise) it points.
+        /// </summary>
+        public static Vector2 EdgeMarker(Vector3 screen, float width, float height, float inset, out float angle)
+        {
+            var c = new Vector2(width * 0.5f, height * 0.5f);
+            var d = new Vector2(screen.x, screen.y) - c;
+            if (screen.z < 0f) d = -d;   // behind: the projection is mirrored
+            if (d.sqrMagnitude < 1e-4f) d = Vector2.down;
+            d.Normalize();
+            angle = Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg;
+            return c + new Vector2(d.x * (c.x - inset), d.y * (c.y - inset));
+        }
+
+        void BuildHostiles()
+        {
+            encounterPanel = UIKit.Box(root, "Encounter", new Vector2(1f, 1f), new Vector2(-36f, -108f), new Vector2(360f, 40f));
+            UIKit.Image(encounterPanel, new Color(0.25f, 0.02f, 0.03f, 0.75f));
+            encounterText = UIKit.Text(encounterPanel, "Text", "", 20, TextAnchor.MiddleCenter, UIKit.TextMain, FontStyle.Bold);
+            encounterPanel.gameObject.SetActive(false);
+            for (int i = 0; i < HostileMarkers; i++)
+            {
+                var bar = CentreBox("HostileBar" + i, new Vector2(74f, 9f));
+                UIKit.Image(bar, new Color(0f, 0f, 0f, 0.7f)).raycastTarget = false;
+                var fill = UIKit.Rect(bar, "Fill", Vector2.zero, Vector2.one, new Vector2(1.5f, 1.5f), new Vector2(-1.5f, -1.5f));
+                var img = fill.gameObject.AddComponent<Image>();
+                img.sprite = UIKit.Texture2DSprite();
+                img.type = Image.Type.Filled;
+                img.fillMethod = Image.FillMethod.Horizontal;
+                img.color = UIKit.Bad;
+                img.raycastTarget = false;
+                hostileFills[i] = img;
+                bar.gameObject.SetActive(false);
+                hostileBars[i] = bar;
+                var arrow = CentreBox("HostileArrow" + i, new Vector2(36f, 36f));   // a red chevron pointing at a hostile out of view
+                for (int k = 0; k < 2; k++)
+                {
+                    var stroke = UIKit.Rect(arrow, "Stroke" + k, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+                    stroke.pivot = new Vector2(0.5f, 0.5f);
+                    stroke.sizeDelta = new Vector2(22f, 6f);
+                    stroke.anchoredPosition = new Vector2(k == 0 ? -6f : 6f, 0f);
+                    stroke.localRotation = Quaternion.Euler(0f, 0f, k == 0 ? -40f : 40f);
+                    UIKit.Image(stroke, UIKit.Bad).raycastTarget = false;
+                }
+                arrow.gameObject.SetActive(false);
+                hostileArrows[i] = arrow;
+            }
+        }
+
+        /// <summary>T6: a health bar over each hostile in view (sized by distance) and a chevron at the screen edge for each one out of view.</summary>
+        void UpdateHostiles()
+        {
+            int n = HostileCount != null && HostileAt != null ? Mathf.Min(HostileMarkers, HostileCount()) : 0;
+            var cam = n > 0 ? Camera.main : null;
+            float w = Screen.width, h = Screen.height, scale = root.rect.width / Mathf.Max(1f, w);
+            for (int i = 0; i < HostileMarkers; i++)
+            {
+                bool bar = false, arrow = false;
+                if (cam != null && i < n)
+                {
+                    var (point, health) = HostileAt(i);
+                    Vector3 sp = cam.WorldToScreenPoint(point);
+                    if (sp.z > 0.5f && sp.x > 0f && sp.x < w && sp.y > 0f && sp.y < h)
+                    {
+                        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(root, sp, null, out var local))
+                        {
+                            bar = true;
+                            hostileBars[i].anchoredPosition = local;
+                            float width = Mathf.Clamp(2400f / sp.z, 46f, 96f);
+                            hostileBars[i].sizeDelta = new Vector2(width, 9f);
+                            hostileFills[i].fillAmount = Mathf.Clamp01(health);
+                        }
+                    }
+                    else
+                    {
+                        Vector2 at = EdgeMarker(sp, w, h, 70f, out float angle);
+                        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(root, at, null, out var local))
+                        {
+                            arrow = true;
+                            hostileArrows[i].anchoredPosition = local;
+                            hostileArrows[i].localRotation = Quaternion.Euler(0f, 0f, 180f - angle);   // the chevron's point leads
+                        }
+                    }
+                }
+                if (hostileBars[i].gameObject.activeSelf != bar) hostileBars[i].gameObject.SetActive(bar);
+                if (hostileArrows[i].gameObject.activeSelf != arrow) hostileArrows[i].gameObject.SetActive(arrow);
+            }
+        }
+
         void BuildCombat()
         {
             combatPanel = UIKit.Box(root, "CombatStatus", new Vector2(1f, 0f), new Vector2(-50f, 330f), new Vector2(240f, 66f));
@@ -1052,6 +1163,7 @@ namespace VeyraCity.UI
             UpdateGps();
             UpdateDistrict(dt);
             UpdateCombat(dt);
+            UpdateHostiles();
 
             if (bigTimer > 0f)
             {

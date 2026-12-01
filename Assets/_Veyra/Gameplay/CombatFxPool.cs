@@ -113,15 +113,17 @@ namespace VeyraCity.Gameplay
         public Color LastDebrisPaint { get; private set; }
         public int Burning { get; private set; }
 
-        /// <summary>CB11: the newest pool, for effects not caused by a shot (a car destroyed by a crash smokes and burns too).</summary>
-        public static CombatFxPool Active { get; private set; }
+        /// <summary>CB11: the pool for effects not caused by a shot (a car destroyed by a crash smokes and burns too). T6: the oldest live pool
+        /// (the player's, made before any hostile's), so a despawned hostile never takes the city's wreck smoke with it.</summary>
+        public static CombatFxPool Active => pools.Count > 0 ? pools[0] : null;
+        static readonly System.Collections.Generic.List<CombatFxPool> pools = new System.Collections.Generic.List<CombatFxPool>();
 
         public static CombatFxPool Create(CombatFormProfile profile, Action<LaserImpact> onArrived)
         {
             var go = new GameObject("CombatFX");   // world space: bolts and marks do not ride with the car
             var pool = go.AddComponent<CombatFxPool>();
             pool.Init(profile, onArrived);
-            Active = pool;
+            pools.Add(pool);
             return pool;
         }
 
@@ -956,7 +958,7 @@ namespace VeyraCity.Gameplay
 
         void OnDestroy()
         {
-            if (Active == this) Active = null;
+            pools.Remove(this);
             Kill(boltMesh);
             Kill(headMesh);
             Kill(discMesh);

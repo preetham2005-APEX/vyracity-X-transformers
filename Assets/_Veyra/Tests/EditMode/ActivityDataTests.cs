@@ -5,6 +5,7 @@ using NUnit.Framework;
 using UnityEngine;
 using VeyraCity.Gameplay;
 using VeyraCity.UI;
+using VeyraCity.World;
 using VeyraCity.World.Data;
 
 namespace VeyraCity.Tests
