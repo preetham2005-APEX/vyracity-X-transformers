@@ -34,8 +34,12 @@ namespace VeyraCity.Gameplay
         public const float BlendSeconds = 0.4f;
         /// <summary>CAM-Q combat framing: camera height and distance behind the car, look-at height and distance ahead, m.</summary>
         public const float CombatHeight = 2.4f, CombatDistance = 7f, CombatLookUp = 1.2f, CombatLookAhead = 10f;
-        /// <summary>CAM-Q: the bonnet eye clears the car's own colliders by at least this much, m (the camera tour's check).</summary>
+        /// <summary>CAM-Q: the bonnet eye clears the car's own colliders by at least this much, m (the camera tour's check). T5: only for a
+        /// model without a readable body mesh; otherwise the eye sits <see cref="HoodMeshClearance"/> over the visible body.</summary>
         public const float HoodClearance = 0.2f;
+        /// <summary>T5: the bonnet eye sits this far over the car's visible body (its Body render mesh) at the eye point, m. Over the convex
+        /// hull the eye was 1.55 m up on the Kite and most bonnets were out of frame (BUG-182).</summary>
+        public const float HoodMeshClearance = 0.25f;
         public float BaseFov = 60f;
         [Tooltip("Extra FOV at the reference speed (comfort setting scales it)")] public float SpeedFov = 14f;
         public float FovSpeedRef = 70f;
@@ -147,9 +151,10 @@ namespace VeyraCity.Gameplay
         }
 
         /// <summary>
-        /// CAM-Q: the bonnet eye for a car, in its local space: a <c>Cam_Hood</c> empty when the model has one; else over the hood (a
-        /// quarter of the body length ahead of the centre), 0.35 m above the car's own colliders there; either way raised until it is
-        /// <see cref="HoodClearance"/> clear of them, so the view is never inside the body.
+        /// CAM-Q: the bonnet eye for a car, in its local space: a <c>Cam_Hood</c> empty when the model has one (0.35 m over its render mesh,
+        /// process_downloaded_car.py). T5: else over the hood (a quarter of the body length ahead of the centre), <see cref="HoodMeshClearance"/>
+        /// above the car's visible body there (<see cref="BodyTopAt"/>), so the bonnet shows at the bottom of the frame. Only a model without a
+        /// readable body mesh falls back to the CAM-Q eye: 0.35 m above the car's own colliders, raised until <see cref="HoodClearance"/> clear.
         /// </summary>
         public static Vector3 HoodEyeFor(VehicleController v)
         {
@@ -158,9 +163,9 @@ namespace VeyraCity.Gameplay
             Vector3 dims = v.Definition != null && v.Definition.Chassis.Dimensions.sqrMagnitude > 0.01f ? v.Definition.Chassis.Dimensions : new Vector3(1.9f, 1.4f, 4.5f);
             Vector3 eye = new Vector3(0f, dims.y + 0.35f, dims.z * 0.25f);   // without colliders under the hood: above the roof line
             var marker = FindDeep(t, "Cam_Hood");
-            if (marker != null) eye = t.InverseTransformPoint(marker.position);
-            else
-            {
+            if (marker != null) return t.InverseTransformPoint(marker.position);
+            if (BodyTopAt(t, new Vector2(0f, eye.z), dims.y + 2f, out float top)) return new Vector3(0f, top + HoodMeshClearance, eye.z);
+            {   // no readable body mesh: the CAM-Q eye over the colliders
                 Vector3 from = t.TransformPoint(new Vector3(0f, dims.y + 2f, dims.z * 0.25f));
                 int n = Physics.RaycastNonAlloc(from, -t.up, hoodHits, dims.y + 4f, ~0, QueryTriggerInteraction.Ignore);
                 float best = float.MaxValue;
@@ -170,6 +175,60 @@ namespace VeyraCity.Gameplay
             }
             for (int k = 0; k < 40 && TouchesOwn(v, t.TransformPoint(eye)); k++) eye.y += 0.05f;
             return eye;
+        }
+
+        static Mesh rayMesh;          // the last body mesh read (its arrays are kept: the camera tour asks many times per car)
+        static Vector3[] rayVerts;
+        static int[] rayTris;
+
+        /// <summary>
+        /// T5: the top of the car's visible body straight under car-local (<paramref name="xz"/>.x, <paramref name="xz"/>.y), as car-local
+        /// height: a ray down from <paramref name="fromHeight"/> against its readable Body render meshes (Body_LOD0 on imported models, Body*
+        /// on procedural ones; LOD1/LOD2 skipped). False when no such mesh is under that point.
+        /// </summary>
+        public static bool BodyTopAt(Transform car, Vector2 xz, float fromHeight, out float top)
+        {
+            top = 0f;
+            Vector3 origin = car.TransformPoint(new Vector3(xz.x, fromHeight, xz.y)), down = -car.up;
+            float best = float.MaxValue;
+            foreach (var mf in car.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var m = mf.sharedMesh;
+                string n = mf.name;
+                if (m == null || !n.StartsWith("Body") || n.StartsWith("Body_LOD1") || n.StartsWith("Body_LOD2") || !m.isReadable) continue;
+                if (m != rayMesh) { rayMesh = m; rayVerts = m.vertices; rayTris = m.triangles; }
+                var mt = mf.transform;
+                Vector3 o = mt.InverseTransformPoint(origin), d = mt.InverseTransformVector(down);
+                if (!RayTriangles(rayVerts, rayTris, o, d, out float k)) continue;
+                float dist = Vector3.Distance(origin, mt.TransformPoint(o + d * k));
+                if (dist < best) best = dist;
+            }
+            if (best == float.MaxValue) return false;
+            top = fromHeight - best;
+            return true;
+        }
+
+        /// <summary>Nearest hit of the ray o + d k (k > 0) with a triangle list, both sides (Moller-Trumbore).</summary>
+        static bool RayTriangles(Vector3[] v, int[] tris, Vector3 o, Vector3 d, out float nearest)
+        {
+            nearest = float.MaxValue;
+            for (int i = 0; i + 2 < tris.Length; i += 3)
+            {
+                Vector3 a = v[tris[i]], e1 = v[tris[i + 1]] - a, e2 = v[tris[i + 2]] - a;
+                Vector3 p = Vector3.Cross(d, e2);
+                float det = Vector3.Dot(e1, p);
+                if (det > -1e-9f && det < 1e-9f) continue;
+                float inv = 1f / det;
+                Vector3 s = o - a;
+                float u = Vector3.Dot(s, p) * inv;
+                if (u < 0f || u > 1f) continue;
+                Vector3 q = Vector3.Cross(s, e1);
+                float w = Vector3.Dot(d, q) * inv;
+                if (w < 0f || u + w > 1f) continue;
+                float k = Vector3.Dot(e2, q) * inv;
+                if (k > 0f && k < nearest) nearest = k;
+            }
+            return nearest < float.MaxValue;
         }
 
         static bool TouchesOwn(VehicleController v, Vector3 p)
@@ -270,8 +329,9 @@ namespace VeyraCity.Gameplay
                 for (int i = 0; i < hits; i++)
                 {
                     var h = castHits[i];
-                    if (h.rigidbody != null && h.rigidbody == rb) continue;            // own car
-                    if (h.rigidbody != null && !h.rigidbody.isKinematic) continue;      // other moving cars: don't jerk
+                    // T5 (rest of BUG-182): only static world geometry pulls the camera in; any body (our car, moving cars, and kinematic
+                    // far traffic, parked cars or props) is skipped, so the view never jerks in for a car that drives past
+                    if (h.collider.attachedRigidbody != null) continue;
                     if (h.distance > 0f) allowed = Mathf.Min(allowed, Mathf.Max(1.2f, h.distance - 0.15f));
                 }
             }

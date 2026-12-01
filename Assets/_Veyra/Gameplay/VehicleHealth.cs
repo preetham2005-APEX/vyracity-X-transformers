@@ -27,6 +27,14 @@ namespace VeyraCity.Gameplay
         public float Max { get; private set; }
         public float Health01 => Max > 0f ? Health / Max : 0f;
         public bool Shielded => Time.time < shieldUntil;
+        /// <summary>T5: the player's own car (takes <see cref="VehicleDurabilityProfile.PlayerCrashScale"/> of crash damage). Set by
+        /// <see cref="Bind"/> when this is <see cref="GameFlow"/>'s player car; tests set it.</summary>
+        public bool IsPlayer { get; set; }
+        /// <summary>T5: velocity change of the last collision and the largest since <see cref="Restore"/>, m/s (evidence for the crash tuning).</summary>
+        public float LastCrashDv { get; private set; }
+        public float MaxCrashDv { get; private set; }
+        /// <summary>T5: the paint colour before it burnt (wreck debris wears it), read when the car is destroyed.</summary>
+        public Color PaintColour { get; private set; } = new Color(0.5f, 0.5f, 0.52f, 1f);
         /// <summary>Raised on every change of state (and with Healthy after <see cref="Restore"/>).</summary>
         public event Action<VehicleHealth, State> Changed;
         /// <summary>CB19-Q: damage taken (amount, where), whether or not the state changes.</summary>
@@ -59,6 +67,8 @@ namespace VeyraCity.Gameplay
             if (driver != null) driver.PostProcess -= Filter;
             driver = carDriver;
             if (driver != null) driver.PostProcess += Filter;
+            var flow = GameFlow.Instance;
+            IsPlayer = kind == Kind.Car && flow != null && flow.PlayerCar != null && flow.PlayerCar.gameObject == gameObject;
             Restore(0f);
         }
 
@@ -72,6 +82,7 @@ namespace VeyraCity.Gameplay
             if (profile == null) return;
             Max = Type == Kind.Traffic ? profile.TrafficHealth : Type == Kind.Parked ? profile.ParkedHealth : profile.CarHealth;
             Health = Max;
+            MaxCrashDv = 0f;
             shieldUntil = Time.time + shieldSeconds;
             if (carDamage != null) carDamage.SmokeFloor01 = 0f;
             if (lamps != null) lamps.Dead = false;
@@ -90,10 +101,41 @@ namespace VeyraCity.Gameplay
             TakeCrash(c.impulse.magnitude / Mathf.Max(1f, rb.mass), c.contactCount > 0 ? c.GetContact(0).point : transform.position);
         }
 
-        /// <summary>A collision with velocity change <paramref name="dv"/> (m/s): no damage up to <see cref="VehicleDurabilityProfile.CrashDamageDv"/>,
-        /// then <see cref="VehicleDurabilityProfile.CrashDamagePerDv"/> per m/s above it. True when it destroyed the car.</summary>
-        public bool TakeCrash(float dv, Vector3 at) =>
-            profile != null && dv > profile.CrashDamageDv && Damage((dv - profile.CrashDamageDv) * profile.CrashDamagePerDv, at, $"crash {dv:0.0} m/s");
+        /// <summary>T5 (BUG-250): contacts within this long of a damaging one are the same crash (one collision raises a contact per collider).</summary>
+        public const float CrashWindowSeconds = 0.25f;
+        float crashAt = -99f, crashTaken;
+
+        /// <summary>A collision with velocity change <paramref name="dv"/> (m/s), damaged by <see cref="CrashDamage"/>; within
+        /// <see cref="CrashWindowSeconds"/> of a damaging contact only the part above what that crash already took counts (<paramref name="now"/>:
+        /// the game time, tests pass their own). True when it destroyed the car.</summary>
+        public bool TakeCrash(float dv, Vector3 at, float now = -1f)
+        {
+            if (profile == null) return false;
+            LastCrashDv = dv;
+            MaxCrashDv = Mathf.Max(MaxCrashDv, dv);
+            float amount = CrashDamage(profile, dv, IsPlayer);
+            if (amount <= 0f) return false;
+            if (now < 0f) now = Time.time;
+            if (now - crashAt <= CrashWindowSeconds)
+            {
+                float extra = amount - crashTaken;
+                if (extra <= 0f) return false;
+                crashTaken = amount;
+                amount = extra;
+            }
+            else { crashAt = now; crashTaken = amount; }
+            return Damage(amount, at, $"crash {dv:0.0} m/s");
+        }
+
+        /// <summary>T5: crash damage for a velocity change <paramref name="dv"/>: none up to <see cref="VehicleDurabilityProfile.CrashDamageDv"/>,
+        /// then <see cref="VehicleDurabilityProfile.CrashDamagePerDv"/> per m/s above it, at most <see cref="VehicleDurabilityProfile.CrashDamageCap"/>,
+        /// times <see cref="VehicleDurabilityProfile.PlayerCrashScale"/> for the player.</summary>
+        public static float CrashDamage(VehicleDurabilityProfile p, float dv, bool player)
+        {
+            if (p == null || dv <= p.CrashDamageDv) return 0f;
+            float d = Mathf.Min(p.CrashDamageCap, (dv - p.CrashDamageDv) * p.CrashDamagePerDv);
+            return player ? d * p.PlayerCrashScale : d;
+        }
 
         bool Damage(float amount, Vector3 at, string why)
         {
@@ -117,7 +159,7 @@ namespace VeyraCity.Gameplay
             if (lamps != null) lamps.Dead = true;
             Burn(true);
             var fx = CombatFxPool.Active;
-            if (fx != null) fx.Wreck(transform, at);   // flash, sparks, smoke that rides with the car until it is pooled
+            if (fx != null) fx.Wreck(transform, at, PaintColour);   // flash, sparks, smoke that rides with the car until it is pooled; T5: debris in its paint
             if (traffic != null) { traffic.Wreck(); return; }   // panic-brakes out of its lane: no explosion, no lift
             if (parked != null) parked.Wake();
             if (rb == null || rb.isKinematic) return;
@@ -152,6 +194,7 @@ namespace VeyraCity.Gameplay
             {
                 if (saved == null) saved = new MaterialPropertyBlock[rends.Length][];
                 tint ??= new MaterialPropertyBlock();
+                bool paintRead = false;
                 for (int r = 0; r < rends.Length; r++)
                 {
                     var rend = rends[r];
@@ -164,6 +207,11 @@ namespace VeyraCity.Gameplay
                         if (m == null || !m.HasProperty(BaseColorId) || !(m.name.StartsWith("M_Paint") || m.name.StartsWith("Traffic_Body") || m.name.Contains("Paint"))) { saved[r][i] = null; continue; }
                         saved[r][i] ??= new MaterialPropertyBlock();
                         rend.GetPropertyBlock(saved[r][i], i);
+                        if (!paintRead)   // T5: traffic and parked cars paint by property block, drivable cars by a painted material copy
+                        {
+                            paintRead = true;
+                            PaintColour = saved[r][i].HasColor(BaseColorId) ? saved[r][i].GetColor(BaseColorId) : m.GetColor(BaseColorId);
+                        }
                         rend.GetPropertyBlock(tint, i);
                         tint.SetColor(BaseColorId, profile.BurntTint);
                         rend.SetPropertyBlock(tint, i);

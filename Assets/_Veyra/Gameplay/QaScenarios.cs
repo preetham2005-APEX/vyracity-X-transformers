@@ -662,6 +662,7 @@ namespace VeyraCity.Gameplay
             var buf = new Collider[16];
             int staticFrames = 0, ownFrames = 0, shots = 0;
             var violations = new StringBuilder("site,car,view,static_frames,own_frames,first_static,first_own\n");
+            var hoodEyes = new StringBuilder("site,car,hood_eye_y,eye_over_body_m\n");   // T5
             foreach (var site in sites)
             {
                 yield return CellStreamer.WaitUntilReady(site.pose.position, 700f);
@@ -690,11 +691,21 @@ namespace VeyraCity.Gameplay
                         {
                             yield return new WaitForEndOfFrame();
                             var p = camera.transform.position;
-                            // within 0.2 m of the own car's colliders; inside (0.05 m of) a static collider
+                            // within 0.2 m of the own car's colliders; inside (0.05 m of) a static collider. T5: the bonnet view sits over the
+                            // visible body, inside the convex hull by design, so there "own" means less than 0.1 m over the body's render mesh
                             bool isOwn = false, isStatic = false;
-                            int n = Physics.OverlapSphereNonAlloc(p, 0.2f, buf, ~0, QueryTriggerInteraction.Ignore);
-                            for (int k = 0; k < n; k++)
-                                if (buf[k].attachedRigidbody == car.Body) { isOwn = true; if (firstOwn.Length == 0) firstOwn = buf[k].name; }
+                            int n;
+                            if (view == "bonnet" && HoodOverBody(car, p, out float gap))
+                            {
+                                if (gap < 0.1f) { isOwn = true; if (firstOwn.Length == 0) firstOwn = $"body mesh {gap:0.00} m under the eye"; }
+                            }
+                            else
+                            {
+                                n = Physics.OverlapSphereNonAlloc(p, 0.2f, buf, ~0, QueryTriggerInteraction.Ignore);
+                                for (int k = 0; k < n; k++)
+                                    if (buf[k].attachedRigidbody == car.Body) { isOwn = true; if (firstOwn.Length == 0) firstOwn = buf[k].name; }
+                            }
+                            if (f == 10 && view == "bonnet") hoodEyes.AppendLine($"{site.name},{cars[r].Id},{cam.HoodEye.y:0.000},{(HoodOverBody(car, p, out float g10) ? g10.ToString("0.000") : "no body mesh")}");
                             n = Physics.OverlapSphereNonAlloc(p, 0.05f, buf, ~0, QueryTriggerInteraction.Ignore);
                             for (int k = 0; k < n; k++)
                                 if (buf[k].attachedRigidbody == null) { isStatic = true; if (firstStatic.Length == 0) firstStatic = buf[k].name; }
@@ -726,10 +737,22 @@ namespace VeyraCity.Gameplay
             }
             gf.combatTrigger = null;
             File.WriteAllText(Path.Combine(dir, "camera_tour_violations.csv"), violations.ToString());
+            File.WriteAllText(Path.Combine(dir, "camera_tour_hood_eyes.csv"), hoodEyes.ToString());
             File.WriteAllText(Path.Combine(dir, "camera_tour_layout.txt"), "rows (top to bottom): " + string.Join(", ", cars.ConvertAll(c => c.Id)) + "\ncolumns (left to right): " + string.Join(", ", columns) + "\n");
             Say($"camera tour: {shots} shots of {cars.Count} cars x {columns.Length} views x {sites.Count} sites");
             Check("camera tour: never inside a static collider", staticFrames == 0, $"{staticFrames} frames (20 per view)");
-            Check("camera tour: never within 0.2 m of the own car", ownFrames == 0, $"{ownFrames} frames (20 per view)");
+            Check("camera tour: never within 0.2 m of the own car (bonnet: never under 0.1 m over its visible body)", ownFrames == 0, $"{ownFrames} frames (20 per view)");
+        }
+
+        /// <summary>T5: how far <paramref name="eye"/> is over the car's visible body straight under it, m. False without a readable body mesh there.</summary>
+        static bool HoodOverBody(VehicleController car, Vector3 eye, out float gap)
+        {
+            var t = car.transform;
+            Vector3 local = t.InverseTransformPoint(eye);
+            gap = 0f;
+            if (!ChaseCamera.BodyTopAt(t, new Vector2(local.x, local.z), local.y + 3f, out float top)) return false;
+            gap = local.y - top;
+            return true;
         }
     }
 }

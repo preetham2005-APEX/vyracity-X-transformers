@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2739064b8c0fa6249b679da4f49e1748, type: 3}
   m_Name: VehicleDurability
   m_EditorClassIdentifier: VeyraCity.Gameplay::VeyraCity.Gameplay.VehicleDurabilityProfile
-  TuningVersion: 1
+  TuningVersion: 2
   CarHealth: 100
   TrafficHealth: 100
   ParkedHealth: 100
@@ -20,8 +20,10 @@ MonoBehaviour:
   CriticalBelow: 0.3
   CriticalPower: 0.55
   WeaponHitDamage: 25
-  CrashDamageDv: 4
-  CrashDamagePerDv: 6
+  CrashDamageDv: 7
+  CrashDamagePerDv: 5
+  CrashDamageCap: 60
+  PlayerCrashScale: 0.8
   ExplosionDv: 2.5
   ExplosionSpin: 1.5
   BurntTint: {r: 0.1, g: 0.09, b: 0.085, a: 1}

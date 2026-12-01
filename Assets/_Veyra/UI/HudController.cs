@@ -78,8 +78,10 @@ namespace VeyraCity.UI
         public System.Func<float> Health01, Energy01;
         public System.Func<WeaponHud> WeaponState;
         public System.Func<(bool has, Vector3 point, bool inCone)> Lock;
-        const float HitSeconds = 0.18f, KillSeconds = 0.45f, ArcSeconds = 1.1f;
-        RectTransform combatPanel, reticle, lockBracket, hitMark, killMark;
+        // T5: hit markers bigger and clearer: thicker ticks on a dark outline, a short pulse (PulseScale bigger at first, back in
+        // PulseSeconds), and a kill marker that is red, bigger, lasts longer and throws a ring
+        const float HitSeconds = 0.26f, KillSeconds = 0.7f, ArcSeconds = 1.1f, PulseSeconds = 0.09f, PulseScale = 0.45f;
+        RectTransform combatPanel, reticle, lockBracket, hitMark, killMark, killRing;
         CanvasGroup hitGroup, killGroup;
         Image healthFill, energyFill;
         readonly Image[] lockBars = new Image[8];
@@ -851,8 +853,12 @@ namespace VeyraCity.UI
             dot.pivot = new Vector2(0.5f, 0.5f);
             UIKit.Image(dot, new Color(1f, 1f, 1f, 0.85f), UIKit.Circle);
             reticle.gameObject.SetActive(false);
-            hitMark = Cross("HitMarker", 13f, 10f, 2.5f, Color.white, out hitGroup);
-            killMark = Cross("KillMarker", 18f, 16f, 4f, UIKit.Bad, out killGroup);
+            hitMark = Cross("HitMarker", 16f, 15f, 4.5f, Color.white, out hitGroup);
+            killMark = Cross("KillMarker", 21f, 25f, 6.5f, UIKit.Bad, out killGroup);
+            killRing = UIKit.Box(killMark, "KillRing", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(84f, 84f));
+            killRing.pivot = new Vector2(0.5f, 0.5f);
+            killRing.anchoredPosition = Vector2.zero;
+            UIKit.Image(killRing, UIKit.Bad, UIKit.Ring).raycastTarget = false;
 
             lockBracket = CentreBox("LockBracket", new Vector2(80f, 80f));
             for (int k = 0; k < 4; k++)
@@ -923,7 +929,16 @@ namespace VeyraCity.UI
                 bar.sizeDelta = new Vector2(len, thick);
                 bar.anchoredPosition = new Vector2(Mathf.Cos(a * Mathf.Deg2Rad), Mathf.Sin(a * Mathf.Deg2Rad)) * (r + len * 0.5f);
                 bar.localRotation = Quaternion.Euler(0f, 0f, a);
-                UIKit.Image(bar, c);
+                var back = UIKit.Rect(bar, "Outline", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));   // T5: readable over a bright sky or a flash
+                back.pivot = new Vector2(0.5f, 0.5f);
+                back.sizeDelta = new Vector2(len + 3f, thick + 3f);
+                back.anchoredPosition = Vector2.zero;
+                UIKit.Image(back, new Color(0f, 0f, 0f, 0.55f)).raycastTarget = false;
+                var fill = UIKit.Rect(bar, "Fill", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+                fill.pivot = new Vector2(0.5f, 0.5f);
+                fill.sizeDelta = new Vector2(len, thick);
+                fill.anchoredPosition = Vector2.zero;
+                UIKit.Image(fill, c).raycastTarget = false;
             }
             group = rt.gameObject.AddComponent<CanvasGroup>();
             group.blocksRaycasts = false;
@@ -999,6 +1014,7 @@ namespace VeyraCity.UI
             if (lockBracket.gameObject.activeSelf != locked) lockBracket.gameObject.SetActive(locked);
             FadeMarker(hitMark, hitGroup, ref hitTimer, HitSeconds, dt);
             FadeMarker(killMark, killGroup, ref killTimer, KillSeconds, dt);
+            if (killTimer > 0f) killRing.localScale = Vector3.one * (0.55f + 0.9f * (1f - killTimer / KillSeconds));   // the ring swells out as it fades
             for (int k = 0; k < 4; k++)
             {
                 if (arcTimers[k] <= 0f) continue;
@@ -1015,7 +1031,11 @@ namespace VeyraCity.UI
             timer -= dt;
             if (timer <= 0f) { mark.gameObject.SetActive(false); return; }
             group.alpha = Mathf.Clamp01(timer / length * 1.5f);
+            mark.localScale = Vector3.one * MarkerPulse(length - timer);
         }
+
+        /// <summary>T5: a marker's scale <paramref name="age"/> s after the hit: 1 + <see cref="PulseScale"/> at once, back to 1 over <see cref="PulseSeconds"/>.</summary>
+        public static float MarkerPulse(float age) => 1f + PulseScale * Mathf.Clamp01(1f - age / PulseSeconds);
 
         void Update()
         {
