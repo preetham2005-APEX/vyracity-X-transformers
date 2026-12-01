@@ -54,6 +54,9 @@ namespace VeyraCity.Gameplay
         /// <summary>CB 4.2: landed hits of one kind since this weapon was bound.</summary>
         public int Hits(ImpactKind kind) => hitsByKind[(int)kind];
         public int ShotsFired { get; private set; }
+        /// <summary>T6: set on a hostile's weapon (its car's name): its session line reads "[Combat] hostile &lt;tag&gt; session: ..." so it is never
+        /// taken for the player's.</summary>
+        public string SessionTag { get; set; }
         /// <summary>CB16: the barrel the last shot left (0 left, 1 right).</summary>
         public int LastBarrel => barrel;
         public CombatFxPool Fx => fx;
@@ -69,6 +72,14 @@ namespace VeyraCity.Gameplay
         public bool TriggerHeld { get; private set; }
         /// <summary>CB19-Q: the cell holds at least one shot.</summary>
         public bool CanFire => profile != null && weapon.Energy >= profile.EnergyPerShot;
+        /// <summary>T6: more cars the auto-aim may pick, like rivals (the hostiles of a free-roam fight); destroyed ones are skipped.</summary>
+        public IReadOnlyList<VehicleController> ExtraTargets { get; set; }
+        /// <summary>T6: a hostile's weapon fires only when the shot leaving the next barrel has a clear line to the car it tracks (never
+        /// without a line of sight, whatever its driver's 10 Hz view says).</summary>
+        public bool RequireClearShot { get; set; }
+        /// <summary>T6: aim error, degrees (an AI's skill): the turret aims off by up to this much, re-rolled at each target scan.</summary>
+        public float AimErrorDeg { get; set; }
+        Vector2 aimError;
 
         /// <summary>
         /// CB19-Q: what the auto-aim is tracking (a vehicle's centre of mass or a walker's chest) and whether it is inside the aim cone
@@ -145,7 +156,7 @@ namespace VeyraCity.Gameplay
                 bool armed = WeaponsFree && form != null && form.IsAssault && form.Turret != null;
                 TriggerHeld = armed && intent.Fire;
                 Aim(dt, armed, intent.Fire);
-                if (armed && intent.Fire && weapon.TryFire(profile)) Fire();
+                if (armed && intent.Fire && (!RequireClearShot || ClearShot()) && weapon.TryFire(profile)) Fire();
                 if (form != null && form.Turret != null) form.Turret.Animate(dt);   // CB16: after the shot, so its recoil shows this frame
                 fx.Tick(dt);
             }
@@ -184,7 +195,7 @@ namespace VeyraCity.Gameplay
             }
             if (tracking)
             {
-                var a = CombatMath.AimAngles(vehicle.transform.rotation, turret.Pitch.position, aimAt);
+                var a = CombatMath.AimAngles(vehicle.transform.rotation, turret.Pitch.position, aimAt) + aimError;   // T6: an AI's aim error
                 wantYaw = Mathf.Clamp(a.x, -profile.MaxYawDeg, profile.MaxYawDeg);
                 wantPitch = Mathf.Clamp(a.y, -profile.MaxElevationDeg, profile.MaxDepressionDeg);
             }
@@ -212,12 +223,9 @@ namespace VeyraCity.Gameplay
                         Score(rb, from, fwd, ref best);
                 }
             }
-            if (rivals != null)
-                for (int i = 0; i < rivals.Count; i++)
-                {
-                    var r = rivals[i];
-                    if (r != null && r != vehicle && r.enabled && r.gameObject.activeInHierarchy) Score(r.Body, from, fwd, ref best);
-                }
+            ScoreCars(rivals, from, fwd, ref best, 0f);
+            ScoreCars(ExtraTargets, from, fwd, ref best, HostileBonus);   // T6: in a fight the hostiles come before traffic
+            aimError = AimErrorDeg > 0f ? UnityEngine.Random.insideUnitCircle * AimErrorDeg : Vector2.zero;
             if (target != null && (!Cast(from, target.worldCenterOfMass - from, profile.RangeMetres, out var hit) || hit.rigidbody != target))
                 target = null;   // something is in the way
             targetCar = null;
@@ -230,7 +238,22 @@ namespace VeyraCity.Gameplay
                 targetWalker = walker;
         }
 
-        void Score(Rigidbody rb, Vector3 from, Vector3 fwd, ref float best)
+        /// <summary>T6: an extra target scores as if this many degrees nearer the centre of the cone.</summary>
+        const float HostileBonus = 8f;
+
+        void ScoreCars(IReadOnlyList<VehicleController> list, Vector3 from, Vector3 fwd, ref float best, float bonus)
+        {
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var r = list[i];
+                if (r == null || r == vehicle || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                if (r.TryGetComponent<VehicleHealth>(out var h) && h.Condition == VehicleHealth.State.Destroyed) continue;   // T6: never a wreck
+                Score(r.Body, from, fwd, ref best, bonus);
+            }
+        }
+
+        void Score(Rigidbody rb, Vector3 from, Vector3 fwd, ref float best, float bonus = 0f)
         {
             if (rb == null) return;
             Vector3 to = rb.worldCenterOfMass - from;
@@ -238,7 +261,7 @@ namespace VeyraCity.Gameplay
             if (d < 2f || d > profile.RangeMetres) return;
             float angle = Vector3.Angle(fwd, to);
             if (angle > profile.AutoAimConeDeg) return;
-            float score = angle + d * 0.05f;   // nearest the centre first, then nearer
+            float score = angle + d * 0.05f - bonus;   // nearest the centre first, then nearer (T6: hostiles first)
             if (score < best) { best = score; target = rb; }
         }
 
@@ -262,6 +285,14 @@ namespace VeyraCity.Gameplay
             }
             ShotsFired++;
             Fired?.Invoke(this);
+        }
+
+        /// <summary>T6: the next barrel has a clear line to the tracked target (<see cref="RequireClearShot"/>).</summary>
+        bool ClearShot()
+        {
+            if (target == null || form == null || form.Turret == null) return false;
+            Vector3 origin = form.Turret.MuzzlePoint(barrel ^ 1);
+            return Cast(origin, target.worldCenterOfMass - origin, profile.RangeMetres, out var hit) && hit.rigidbody == target;
         }
 
         /// <summary>Nearest hit along a ray that is not this vehicle (a shot that starts inside or above our own body
@@ -306,7 +337,7 @@ namespace VeyraCity.Gameplay
 
         void OnDestroy()
         {
-            if (ShotsFired > 0) Debug.Log(SessionLine());   // once per car: F5 swaps, respawns and quitting all end a session
+            if (ShotsFired > 0) Debug.Log(string.IsNullOrEmpty(SessionTag) ? SessionLine() : SessionLine().Replace("[Combat] session", "[Combat] hostile " + SessionTag + " session"));   // once per car: F5 swaps, respawns and quitting all end a session
             if (form != null) form.FormChanged -= OnFormChanged;
             if (fx != null) Kill(fx.gameObject);
             if (ownsProfile && profile != null) Kill(profile);

@@ -428,3 +428,4 @@ MonoBehaviour:
   BodySettings: {fileID: 11400000, guid: 21c272d27ad2d534991ded677a82a6f1, type: 2}
   Durability: {fileID: 11400000, guid: 9f6403a6559cfc743b442e1d8df948c9, type: 2}
   StreetLife: {fileID: 11400000, guid: 824beab0babf4353818b2f839e48764e, type: 2}
+  CombatEncounter: {fileID: 11400000, guid: 1a75708aad1234a4cac9c0a4c1352e0c, type: 2}

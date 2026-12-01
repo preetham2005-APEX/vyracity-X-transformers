@@ -83,6 +83,8 @@ namespace VeyraCity.Gameplay
         public SettingsData Settings = new SettingsData();
         public float PlaySeconds;
         public float FreeRoamTime = 21.5f;
+        /// <summary>T6: hostiles destroyed and times the player was wrecked in free-roam hostile fights.</summary>
+        public int HostileKills, HostileDeaths;
 
         public int Level => 1 + Mathf.FloorToInt(Mathf.Sqrt(Xp / 400f));
         public float LevelProgress
