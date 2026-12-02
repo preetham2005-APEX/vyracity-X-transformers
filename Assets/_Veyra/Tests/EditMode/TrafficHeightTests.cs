@@ -4,6 +4,7 @@ using NUnit.Framework;
 using UnityEngine;
 using VeyraCity.AI;
 using VeyraCity.Core;
+using VeyraCity.VehiclePhysics;
 using VeyraCity.World;
 using Object = UnityEngine.Object;
 
@@ -194,6 +195,33 @@ namespace VeyraCity.Tests
             Assert.LessOrEqual(maxVy, 0.3f, "no fall and no launch");
             Assert.LessOrEqual(before - minY, 0.05f, "it already stood on the surface");
             Assert.IsFalse(car.Crashed, car.CrashReason);
+        }
+
+        /// <summary>BUG-258: a traffic car brakes for a hostile on the combat director's list standing in its lane 30 m ahead; without the
+        /// list it drives on at cruise speed.</summary>
+        [Test]
+        public void Traffic_BrakesForAListedHostileInItsLane()
+        {
+            var road = Road("bug258", new Vector3(X0, 0f, 0f), Vector3.forward, 400f, 0f);
+            Surface(road, s => 0f);
+            float Run(bool listed)
+            {
+                var car = Car(road, 20f, out _, out _);
+                var hostile = new GameObject("Bug258Hostile") { layer = VeyraLayers.Vehicle };
+                hostile.AddComponent<Rigidbody>().isKinematic = true;
+                var vc = hostile.AddComponent<VehicleController>();
+                hostile.transform.position = car.Pos + car.Forward * 30f;
+                var all = new List<TrafficCar> { car };
+                var list = listed ? new List<VehicleController> { vc } : null;
+                for (int i = 0; i < 400; i++) { car.Step(Dt, all, null, list); Physics.Simulate(Dt); }
+                float speed = car.Speed;
+                Object.DestroyImmediate(car.gameObject);
+                Object.DestroyImmediate(hostile);
+                return speed;
+            }
+            float free = Run(false), yielding = Run(true);
+            Assert.That(free, Is.EqualTo(Cruise).Within(0.5f), "without the list the car keeps its cruise speed");
+            Assert.Less(yielding, 4f, "a listed hostile 30 m ahead in its lane: under 4 m/s after 4 s");
         }
     }
 }

@@ -152,7 +152,28 @@ namespace VeyraCity.AI
             return new Vector3(flat.x, slope, flat.z).normalized;
         }
 
-        public void Step(float dt, List<TrafficCar> all, VehicleController player)
+        /// <summary>Car following for a driven car <paramref name="v"/> (the player or a hostile): shortens <paramref name="gap"/> when it is
+        /// ahead in our lane or merging into it.</summary>
+        void YieldFor(VehicleController v, Vector3 me, ref float gap)
+        {
+            var vel = v.Body != null ? v.Body.linearVelocity : Vector3.zero;
+            var d = v.transform.position - me;
+            var rightV = new Vector3(Forward.z, 0f, -Forward.x);
+            float along = Vector3.Dot(d, Forward);
+            float lateral = Vector3.Dot(d, rightV);
+            // P5: also yield to a driven car beside us that is merging into our lane (its sideways speed brings it closer to the
+            // lane within a second), not only to one straight ahead
+            float latPredicted = lateral + Vector3.Dot(vel, rightV);
+            bool inLane = Mathf.Abs(lateral) < 2.2f && along > 0f;
+            // merging: alongside or ahead of us (a car behind us needs no braking from us, and two cars each waiting for the other
+            // deadlock) and really closing on the lane (more than 0.8 m/s sideways): we ease off to about 5 m/s, we do not stop
+            bool merging = along > -1f && along < 25f && Mathf.Abs(latPredicted) < 2.2f && Mathf.Abs(lateral) < 5f
+                           && Mathf.Abs(latPredicted) < Mathf.Abs(lateral) - 0.8f;
+            if (along < gap && inLane) gap = along;
+            else if (merging) gap = Mathf.Min(gap, Mathf.Max(along, 0f) + 16f);
+        }
+
+        public void Step(float dt, List<TrafficCar> all, VehicleController player, List<VehicleController> yieldTo = null)
         {
             TimeSinceContact += dt;
             if (Crashed)
@@ -173,23 +194,11 @@ namespace VeyraCity.AI
                 float lateral = Vector3.Dot(d, new Vector3(Forward.z, 0f, -Forward.x));
                 if (Mathf.Abs(lateral) < 2f) gap = along;
             }
-            if (player != null)
-            {
-                var d = player.transform.position - me;
-                var rightV = new Vector3(Forward.z, 0f, -Forward.x);
-                float along = Vector3.Dot(d, Forward);
-                float lateral = Vector3.Dot(d, rightV);
-                // P5: also yield to a driven car beside us that is merging into our lane (its sideways speed brings it closer to the
-                // lane within a second), not only to one straight ahead
-                float latPredicted = lateral + Vector3.Dot(player.Body.linearVelocity, rightV);
-                bool inLane = Mathf.Abs(lateral) < 2.2f && along > 0f;
-                // merging: alongside or ahead of us (a car behind us needs no braking from us, and two cars each waiting for the other
-                // deadlock) and really closing on the lane (more than 0.8 m/s sideways): we ease off to about 5 m/s, we do not stop
-                bool merging = along > -1f && along < 25f && Mathf.Abs(latPredicted) < 2.2f && Mathf.Abs(lateral) < 5f
-                               && Mathf.Abs(latPredicted) < Mathf.Abs(lateral) - 0.8f;
-                if (along < gap && inLane) gap = along;
-                else if (merging) gap = Mathf.Min(gap, Mathf.Max(along, 0f) + 16f);
-            }
+            if (player != null) YieldFor(player, me, ref gap);
+            // BUG-258: the combat director's hostiles get the same yield as the player (a wreck stays listed until it is cleared away)
+            if (yieldTo != null)
+                foreach (var v in yieldTo)
+                    if (v != null) YieldFor(v, me, ref gap);
             // Stop at a red signal (or amber, if there is room) at the end we are driving toward: queues at the lights.
             var lights = TrafficLights.Instance;
             if (!turning && lights != null && roadIndex >= 0 && !road.Path.Closed)

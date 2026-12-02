@@ -23,6 +23,8 @@ namespace VeyraCity.AI
         public float MinSpacing = 22f, OwnRoadSpacing = 22f;
         public GameObject[] CarPrefabs = Array.Empty<GameObject>();
         public VehicleController PlayerCar;
+        /// <summary>BUG-258: other driven cars traffic yields to like the player (the combat director adds its hostiles on spawn and removes them on despawn).</summary>
+        public readonly List<VehicleController> YieldTo = new List<VehicleController>();
         public NitroSystem PlayerNitro;
         public bool Active = true;
         public event Action NearMiss;
@@ -122,7 +124,7 @@ namespace VeyraCity.AI
         {
             if (!Active) return;
             float dt = Time.fixedDeltaTime;
-            foreach (var c in cars) c.Step(dt, cars, PlayerCar);
+            foreach (var c in cars) c.Step(dt, cars, PlayerCar, YieldTo);
             DetectNearMisses();
             UpdateBubble(dt);
         }
