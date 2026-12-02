@@ -359,6 +359,42 @@ namespace VeyraCity.Tests
         }
 
         [Test]
+        public void ActivePool_SkipsDestroyedAndHostilePools_AndARestoredCarStopsSmoking()
+        {
+            // T6 follow-up: an edit-mode pool never gets OnDestroy (it stayed Active and every later wreck played nothing), a hostile's pool
+            // made before the player's after a car swap must not take the city's wreck effects, and a restored car must not keep burning
+            CombatTestRig.ActivateLibrary();
+            var profile = ScriptableObject.CreateInstance<CombatFormProfile>();
+            var dead = CombatFxPool.Create(profile, null);
+            var hostile = CombatFxPool.Create(profile, null);
+            var player = CombatFxPool.Create(profile, null);
+            var car = new GameObject("Wreck");
+            try
+            {
+                hostile.AiOwned = true;
+                Object.DestroyImmediate(dead.gameObject);
+                var active = CombatFxPool.Active;   // an older live pool from another test may come first; never the destroyed or the hostile one
+                Assert.IsTrue(active != null, "a live pool, never the destroyed one");
+                Assert.IsFalse(active.AiOwned, "never a hostile's while another pool lives");
+                Assert.AreEqual(1f, hostile.transform.Find("ShotAudio").GetComponent<AudioSource>().spatialBlend, 1e-4f, "a hostile's shots are fully 3D");
+                Assert.AreEqual(0.35f, player.transform.Find("ShotAudio").GetComponent<AudioSource>().spatialBlend, 1e-4f, "the player's stay mostly 2D");
+                player.Wreck(car.transform, new Vector3(0f, 0.8f, 0f), Color.red);
+                Assert.AreEqual(1, player.Smoking);
+                Assert.AreEqual(1, player.Burning);
+                CombatFxPool.ReleaseEverywhere(car.transform);
+                Assert.AreEqual(0, player.Smoking, "a restored car stops smoking");
+                Assert.AreEqual(0, player.Burning, "and burning");
+            }
+            finally
+            {
+                Object.DestroyImmediate(car);
+                if (hostile != null) Object.DestroyImmediate(hostile.gameObject);
+                if (player != null) Object.DestroyImmediate(player.gameObject);
+                Object.DestroyImmediate(profile);
+            }
+        }
+
+        [Test]
         public void MuzzleFlash_IsDirectional_AndCappedOnScreen()
         {
             // T5: the chase view of our own shot (camera behind and above the turret) sees a small dim flash; a car firing at us is bright

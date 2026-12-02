@@ -394,7 +394,7 @@ namespace VeyraCity.Tests
                 walkers.StepDowned(0.3f);
                 Assert.AreEqual(1, walkers.KnockedDown, "the turret turned to them and a shot knocked them down");
                 Assert.AreEqual(1, r.Combat.Hits(ImpactKind.Walker), "counted as a hit on a person");
-                StringAssert.IsMatch(@"^\[Combat\] session: \d+ shots; hits: traffic 0 \(0 wrecked\), people 1,", r.Combat.SessionLine(),
+                StringAssert.IsMatch(@"^\[Combat\] session: \d+ shots; hits: traffic 0, cars wrecked 0, people 1,", r.Combat.SessionLine(),
                                      "the log line counts it (written by OnDestroy in play: CombatPlayModeTests)");
             }
             Object.DestroyImmediate(go);

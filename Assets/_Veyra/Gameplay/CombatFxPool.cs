@@ -114,9 +114,49 @@ namespace VeyraCity.Gameplay
         public int Burning { get; private set; }
 
         /// <summary>CB11: the pool for effects not caused by a shot (a car destroyed by a crash smokes and burns too). T6: the oldest live pool
-        /// (the player's, made before any hostile's), so a despawned hostile never takes the city's wreck smoke with it.</summary>
-        public static CombatFxPool Active => pools.Count > 0 ? pools[0] : null;
+        /// that is not a hostile's (the player's, also after a car swap mid-fight), so a despawned hostile never takes the city's wreck smoke
+        /// with it. T6 follow-up: destroyed entries are dropped here (an edit-mode pool never gets OnDestroy, and domain reload is off).</summary>
+        public static CombatFxPool Active
+        {
+            get
+            {
+                pools.RemoveAll(x => x == null);
+                foreach (var p in pools) if (!p.aiOwned) return p;
+                return pools.Count > 0 ? pools[0] : null;
+            }
+        }
         static readonly System.Collections.Generic.List<CombatFxPool> pools = new System.Collections.Generic.List<CombatFxPool>();
+        bool aiOwned;
+        const float ShotSpatial = 0.35f;
+
+        /// <summary>T6 follow-up: a hostile's pool. It is never <see cref="Active"/> while another pool lives, and its shot and servo sounds
+        /// are fully 3D (the player's own stay mostly 2D, at the listener).</summary>
+        public bool AiOwned
+        {
+            get => aiOwned;
+            set { aiOwned = value; if (shotSource != null) shotSource.spatialBlend = value ? 1f : ShotSpatial; }
+        }
+
+        /// <summary>T6 follow-up: a restored car (a respawn, a rival reset, a traffic car back from the pool) stops smoking and burning in
+        /// every pool, and its scorch marks go.</summary>
+        public static void ReleaseEverywhere(Transform car)
+        {
+            foreach (var p in pools) if (p != null) p.Release(car);
+        }
+
+        void Release(Transform car)
+        {
+            for (int i = 0; i < SmokeSlots; i++)
+            {
+                if (ReferenceEquals(smokers[i], null) || smokers[i] != car) continue;
+                smokers[i] = null;
+                Smoking--;
+                if (fireLeft[i] > 0f) { fireLeft[i] = 0f; Burning--; }
+            }
+            if (scorch == null || scorchFollow == null) return;
+            for (int i = 0; i < scorch.Length; i++)
+                if (!ReferenceEquals(scorchFollow[i], null) && scorchFollow[i] == car) { scorchFollow[i] = null; scorch[i].gameObject.SetActive(false); }
+        }
 
         public static CombatFxPool Create(CombatFormProfile profile, Action<LaserImpact> onArrived)
         {
@@ -240,7 +280,7 @@ namespace VeyraCity.Gameplay
             servoUp = Synth.Servo(true);
             servoDown = Synth.Servo(false);
             powerUp = Synth.PowerUp();
-            shotSource = Source("Shot", 0.35f);
+            shotSource = Source("Shot", ShotSpatial);
             impactSources = new AudioSource[ImpactSources];
             for (int i = 0; i < ImpactSources; i++) impactSources[i] = Source("Impact", 1f);
         }
