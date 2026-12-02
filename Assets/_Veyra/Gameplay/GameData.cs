@@ -66,6 +66,9 @@ namespace VeyraCity.Gameplay
         public int Difficulty = 1;
         public int TimeOfDay = 0; // 0 dynamic, 1 night, 2 golden, 3 day
         public int CameraMode = 0; // CAM-Q: ChaseCamera.Mode (0 chase, 1 close chase, 2 bonnet), kept between sessions
+        /// <summary>C1: the garage's car picker offers every drivable car with a real model for free roam, owned or not (career prices,
+        /// levels and races unchanged). An old save without it gets ON.</summary>
+        public bool AllCarsUnlocked = true;
     }
 
     [Serializable]
@@ -85,6 +88,8 @@ namespace VeyraCity.Gameplay
         public float FreeRoamTime = 21.5f;
         /// <summary>T6: hostiles destroyed and times the player was wrecked in free-roam hostile fights.</summary>
         public int HostileKills, HostileDeaths;
+        /// <summary>C1: the last owned car picked; career races use it while the current car is an unlocked one the save does not own.</summary>
+        public string CareerCar;
 
         public int Level => 1 + Mathf.FloorToInt(Mathf.Sqrt(Xp / 400f));
         public float LevelProgress
