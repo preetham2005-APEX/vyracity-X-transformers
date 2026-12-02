@@ -71,6 +71,19 @@ namespace VeyraCity.EditorTools
                 Seg("A3", 100f, 1800f, 60f, "D5 arterial"),
             };
 
+            // W3: the three tunnels both ways with 150 m approaches at 90 km/h (walls, airborne, the tunnel review), and the Kestrel
+            // Tunnel alone for the drive-through clip
+            var tunnels = new List<VeyraTestRoute.Segment>
+            {
+                Seg("R1", 5400f, 6300f, 90f, "Kestrel Tunnel"),
+                Seg("R1", 6300f, 5400f, 90f, "Kestrel Tunnel, the other way"),
+                Seg("H2", 20f, 1150f, 90f, "Corvo Tunnel"),
+                Seg("H2", 1150f, 20f, 90f, "Corvo Tunnel, the other way"),
+                Seg("H2", 1330f, 2860f, 90f, "Blackridge Tunnel"),
+                Seg("H2", 2860f, 1330f, 90f, "Blackridge Tunnel, the other way"),
+            };
+            var kestrel = new List<VeyraTestRoute.Segment> { Seg("R1", 5400f, 6300f, 90f, "Kestrel Tunnel (the clip)") };
+
             Directory.CreateDirectory(RouteDir);
             var routes = new List<VeyraTestRoute>
             {
@@ -78,6 +91,8 @@ namespace VeyraCity.EditorTools
                 Save("R_BRIDGES", "Every structure with 150 m approaches, 90 km/h on MW/EX/HW and 60 km/h elsewhere (card V0).", 12f, bridges, net, log),
                 Save("R_DOWNTOWN_NIGHT", "RACE-16 Midnight Crown Circuit (A22, A2, A1, A4): one lap at 70 km/h at 23:00 (card V0).", 23f, night, net, log),
                 Save("R_STREETS", "D1 streets, the A1 Crown Bridge approach and D5's grid at 50-60 km/h, noon: traffic heights and street life (T1 / T1b).", 12f, streets, net, log),
+                Save("R_TUNNELS", "The Kestrel, Corvo and Blackridge tunnels both ways at 90 km/h, noon (W3).", 12f, tunnels, net, log),
+                Save("R_KESTREL", "The Kestrel Tunnel westbound at 90 km/h, noon: the drive-through clip (W3).", 12f, kestrel, net, log),
             };
 
             Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath));

@@ -64,6 +64,10 @@ namespace VeyraCity.EditorTools
                         case "streettrees": log.Append(StreetTreeBake.Run()); break;
                         case "treethin": log.Append(TreeThinning.Run()); break;
                         case "propcolliders": log.Append(PropColliderBuilder.Build(false)).Append('\n'); break;
+                        // W3: the test routes (R_TUNNELS, R_KESTREL among them), then the tunnels (shells, portals, terrain holes, lights)
+                        case "testroutes": log.Append(TestRouteTools.CreateAll()); break;
+                        case "reviewcameras": log.Append(ReviewCameraTools.CreateAll()); break;   // the 18 Appendix E cameras + W3's tunnel cameras
+                        case "tunnels": log.Append(TunnelBuilder.Run()); break;
                         case "landmarks": log.Append(LandmarkBuilder.Run()); break;
                         case "port": log.Append(PortBuilder.Run()); break;
                         case "airfield": log.Append(AirfieldBuilder.Run()); break;

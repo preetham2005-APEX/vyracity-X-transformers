@@ -42,6 +42,40 @@ namespace VeyraCity.EditorTools
         static ReviewCameraSet.Entry Chase(string name, string district, string road, float s, string compass, float ahead, float fov, ReviewCameraSet.TimeLabel t, bool wet) =>
             new ReviewCameraSet.Entry { name = name, kind = ReviewCameraSet.Kind.Chase, district = district, roadId = road, distanceAlongRoad_m = s, direction = 1, lookAhead = ahead, fov = fov, time = t, hour = HourOf(t), wet = wet, note = compass ?? "" };
 
+        /// <summary>
+        /// W3: 8 chase cameras per tunnel of the road data (CAM_T1, T2, ... in the data's order; filter "CAM_T"): the entry portal from
+        /// 45 m out (day, night), mid-tunnel (day, night, and at bonnet height: 1.6 m ahead of the car's centre, 1.15 m up), the exit seen
+        /// from 40 m inside, the exit portal from 45 m beyond it looking back (day, night). From the data, so they follow the road.
+        /// </summary>
+        public static List<ReviewCameraSet.Entry> TunnelCameras(RoadNetworkData net)
+        {
+            var list = new List<ReviewCameraSet.Entry>();
+            int n = 0;
+            foreach (var st in net.Structures.Where(x => x.Kind == "tunnel"))
+            {
+                n++;
+                string tag = $"CAM_T{n}_{st.Name.Replace(" Tunnel", "").Replace(' ', '_')}";
+                float mid = 0.5f * (st.S0 + st.S1);
+                ReviewCameraSet.Entry E(string view, float s, int dir, float back, float up, float ahead, ReviewCameraSet.TimeLabel t, string note) =>
+                    new ReviewCameraSet.Entry
+                    {
+                        name = $"{tag}_{view}", kind = ReviewCameraSet.Kind.Chase, district = "D4", roadId = st.Road, distanceAlongRoad_m = Mathf.Round(s),
+                        direction = dir, back = back, up = up, lookAhead = ahead, fov = 64f, time = t, hour = HourOf(t),
+                        note = $"W3 {st.Name} ({st.Road} s {st.S0:0}-{st.S1:0}): {note}",
+                    };
+                var day = ReviewCameraSet.TimeLabel.Day; var night = ReviewCameraSet.TimeLabel.Night;
+                list.Add(E("PortalIn_Day", st.S0 - 45f, 1, 7.5f, 2.1f, 60f, day, "the entry portal from the approach"));
+                list.Add(E("PortalIn_Night", st.S0 - 45f, 1, 7.5f, 2.1f, 60f, night, "the entry portal at night"));
+                list.Add(E("Inside_Day", mid, 1, 7.5f, 2.1f, 40f, day, "chase view mid-tunnel"));
+                list.Add(E("Inside_Night", mid, 1, 7.5f, 2.1f, 40f, night, "chase view mid-tunnel at night"));
+                list.Add(E("Inside_Bonnet_Day", mid, 1, -1.6f, 1.15f, 40f, day, "bonnet view mid-tunnel"));
+                list.Add(E("ExitView_Day", st.S1 - 40f, 1, 7.5f, 2.1f, 60f, day, "the exit seen from inside (BUG-049)"));
+                list.Add(E("PortalOut_Day", st.S1 + 45f, -1, 7.5f, 2.1f, 60f, day, "the exit portal from outside"));
+                list.Add(E("PortalOut_Night", st.S1 + 45f, -1, 7.5f, 2.1f, 60f, night, "the exit portal at night"));
+            }
+            return list;
+        }
+
         /// <summary>The 18 cameras of Appendix E (Unity coordinates; "+h" = above ground).</summary>
         public static List<ReviewCameraSet.Entry> AppendixE()
         {
@@ -105,6 +139,10 @@ namespace VeyraCity.EditorTools
                 float d = Vector2.Distance(new Vector2(u.x, u.z), new Vector2(c.position.x, c.position.z));
                 log.AppendLine($"{cam}: Appendix E (X, Z) ({c.position.x:0}, {c.position.z:0}) vs registry {vp} {l.Name} ({u.x:0}, {u.z:0}): {d:0.0} m apart{(d > 25f ? "  WARN > 25 m" : "")}");
             }
+
+            var tunnels = TunnelCameras(net);
+            cams.AddRange(tunnels);
+            log.AppendLine($"W3: {tunnels.Count} tunnel cameras (CAM_T*)");
 
             Directory.CreateDirectory(Path.GetDirectoryName(AssetPath));
             var set = AssetDatabase.LoadAssetAtPath<ReviewCameraSet>(AssetPath);

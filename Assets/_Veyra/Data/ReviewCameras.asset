@@ -319,3 +319,411 @@ MonoBehaviour:
     hour: 7.5
     wet: 0
     note: at VP-08, raised over the shore rim (BUG-057)
+  - name: CAM_T1_Kestrel_PortalIn_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: R1
+    distanceAlongRoad_m: 5492
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Kestrel Tunnel (R1 s 5537-6137): the entry portal from the approach'
+  - name: CAM_T1_Kestrel_PortalIn_Night
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: R1
+    distanceAlongRoad_m: 5492
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 3
+    hour: 23
+    wet: 0
+    note: 'W3 Kestrel Tunnel (R1 s 5537-6137): the entry portal at night'
+  - name: CAM_T1_Kestrel_Inside_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: R1
+    distanceAlongRoad_m: 5837
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 40
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Kestrel Tunnel (R1 s 5537-6137): chase view mid-tunnel'
+  - name: CAM_T1_Kestrel_Inside_Night
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: R1
+    distanceAlongRoad_m: 5837
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 40
+    fov: 64
+    time: 3
+    hour: 23
+    wet: 0
+    note: 'W3 Kestrel Tunnel (R1 s 5537-6137): chase view mid-tunnel at night'
+  - name: CAM_T1_Kestrel_Inside_Bonnet_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: R1
+    distanceAlongRoad_m: 5837
+    direction: 1
+    back: -1.6
+    up: 1.15
+    lookAhead: 40
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Kestrel Tunnel (R1 s 5537-6137): bonnet view mid-tunnel'
+  - name: CAM_T1_Kestrel_ExitView_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: R1
+    distanceAlongRoad_m: 6097
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Kestrel Tunnel (R1 s 5537-6137): the exit seen from inside (BUG-049)'
+  - name: CAM_T1_Kestrel_PortalOut_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: R1
+    distanceAlongRoad_m: 6182
+    direction: -1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Kestrel Tunnel (R1 s 5537-6137): the exit portal from outside'
+  - name: CAM_T1_Kestrel_PortalOut_Night
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: R1
+    distanceAlongRoad_m: 6182
+    direction: -1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 3
+    hour: 23
+    wet: 0
+    note: 'W3 Kestrel Tunnel (R1 s 5537-6137): the exit portal at night'
+  - name: CAM_T2_Blackridge_PortalIn_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 1439
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Blackridge Tunnel (H2 s 1484-2704): the entry portal from the approach'
+  - name: CAM_T2_Blackridge_PortalIn_Night
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 1439
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 3
+    hour: 23
+    wet: 0
+    note: 'W3 Blackridge Tunnel (H2 s 1484-2704): the entry portal at night'
+  - name: CAM_T2_Blackridge_Inside_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 2094
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 40
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Blackridge Tunnel (H2 s 1484-2704): chase view mid-tunnel'
+  - name: CAM_T2_Blackridge_Inside_Night
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 2094
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 40
+    fov: 64
+    time: 3
+    hour: 23
+    wet: 0
+    note: 'W3 Blackridge Tunnel (H2 s 1484-2704): chase view mid-tunnel at night'
+  - name: CAM_T2_Blackridge_Inside_Bonnet_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 2094
+    direction: 1
+    back: -1.6
+    up: 1.15
+    lookAhead: 40
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Blackridge Tunnel (H2 s 1484-2704): bonnet view mid-tunnel'
+  - name: CAM_T2_Blackridge_ExitView_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 2664
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Blackridge Tunnel (H2 s 1484-2704): the exit seen from inside (BUG-049)'
+  - name: CAM_T2_Blackridge_PortalOut_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 2749
+    direction: -1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Blackridge Tunnel (H2 s 1484-2704): the exit portal from outside'
+  - name: CAM_T2_Blackridge_PortalOut_Night
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 2749
+    direction: -1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 3
+    hour: 23
+    wet: 0
+    note: 'W3 Blackridge Tunnel (H2 s 1484-2704): the exit portal at night'
+  - name: CAM_T3_Corvo_PortalIn_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 127
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Corvo Tunnel (H2 s 172-1003): the entry portal from the approach'
+  - name: CAM_T3_Corvo_PortalIn_Night
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 127
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 3
+    hour: 23
+    wet: 0
+    note: 'W3 Corvo Tunnel (H2 s 172-1003): the entry portal at night'
+  - name: CAM_T3_Corvo_Inside_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 588
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 40
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Corvo Tunnel (H2 s 172-1003): chase view mid-tunnel'
+  - name: CAM_T3_Corvo_Inside_Night
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 588
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 40
+    fov: 64
+    time: 3
+    hour: 23
+    wet: 0
+    note: 'W3 Corvo Tunnel (H2 s 172-1003): chase view mid-tunnel at night'
+  - name: CAM_T3_Corvo_Inside_Bonnet_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 588
+    direction: 1
+    back: -1.6
+    up: 1.15
+    lookAhead: 40
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Corvo Tunnel (H2 s 172-1003): bonnet view mid-tunnel'
+  - name: CAM_T3_Corvo_ExitView_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 963
+    direction: 1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Corvo Tunnel (H2 s 172-1003): the exit seen from inside (BUG-049)'
+  - name: CAM_T3_Corvo_PortalOut_Day
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 1048
+    direction: -1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 0
+    hour: 12
+    wet: 0
+    note: 'W3 Corvo Tunnel (H2 s 172-1003): the exit portal from outside'
+  - name: CAM_T3_Corvo_PortalOut_Night
+    kind: 1
+    district: D4
+    position: {x: 0, y: 0, z: 0}
+    heightAboveGround: 0
+    lookAt: {x: 0, y: 0, z: 0}
+    roadId: H2
+    distanceAlongRoad_m: 1048
+    direction: -1
+    back: 7.5
+    up: 2.1
+    lookAhead: 60
+    fov: 64
+    time: 3
+    hour: 23
+    wet: 0
+    note: 'W3 Corvo Tunnel (H2 s 172-1003): the exit portal at night'

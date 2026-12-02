@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4de4f16ad9d16094293547b87fa1a2a2, type: 3}
+  m_Name: R_TUNNELS
+  m_EditorClassIdentifier: VeyraCity.Testing::VeyraCity.Testing.VeyraTestRoute
+  Description: The Kestrel, Corvo and Blackridge tunnels both ways at 90 km/h, noon (W3).
+  DefaultTimeOfDay: 12
+  Segments:
+  - roadId: R1
+    sStart_m: 5400
+    sEnd_m: 6300
+    targetSpeed_kmh: 90
+    note: Kestrel Tunnel
+  - roadId: R1
+    sStart_m: 6300
+    sEnd_m: 5400
+    targetSpeed_kmh: 90
+    note: Kestrel Tunnel, the other way
+  - roadId: H2
+    sStart_m: 20
+    sEnd_m: 1150
+    targetSpeed_kmh: 90
+    note: Corvo Tunnel
+  - roadId: H2
+    sStart_m: 1150
+    sEnd_m: 20
+    targetSpeed_kmh: 90
+    note: Corvo Tunnel, the other way
+  - roadId: H2
+    sStart_m: 1330
+    sEnd_m: 2860
+    targetSpeed_kmh: 90
+    note: Blackridge Tunnel
+  - roadId: H2
+    sStart_m: 2860
+    sEnd_m: 1330
+    targetSpeed_kmh: 90
+    note: Blackridge Tunnel, the other way
