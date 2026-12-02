@@ -46,7 +46,7 @@ namespace VeyraCity.Gameplay
         {
             if (TreeHitScenario.Install(flow, args)) return;   // W2: -veyraTreeHitTest (its own file)
             int raceStarts = 0;
-            bool shunt = false, tour = false, rest = false, strict = false;
+            bool shunt = false, tour = false, rest = false, strict = false, picker = false;
             string dir = null;
             for (int i = 0; i < args.Length; i++)
             {
@@ -56,21 +56,22 @@ namespace VeyraCity.Gameplay
                     case "-veyraRaceStartTest": raceStarts = int.TryParse(next, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? Mathf.Clamp(n, 1, 500) : 5; break;
                     case "-veyraShuntTest": shunt = true; break;
                     case "-veyraCameraTour": tour = true; break;
+                    case "-veyraCarPickerTest": picker = true; break;   // C1
                     case "-veyraTrafficRestTest": rest = true; break;
                     case "-veyraQaStrict": strict = true; break;
                     case "-veyraQaDir": if (next != null) dir = next; break;
                 }
             }
-            if (raceStarts == 0 && !shunt && !tour && !rest) return;
+            if (raceStarts == 0 && !shunt && !tour && !rest && !picker) return;
             var q = flow.gameObject.AddComponent<QaScenarios>();
             q.gf = flow;
             q.strict = strict;
             q.dir = dir ?? Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Logs", "QA");
-            q.StartCoroutine(q.Run(raceStarts, shunt, tour, rest));
+            q.StartCoroutine(q.Run(raceStarts, shunt, tour, rest, picker));
         }
 
         // ------------------------------------------------------------------ plumbing
-        IEnumerator Run(int raceStarts, bool shunt, bool tour, bool rest)
+        IEnumerator Run(int raceStarts, bool shunt, bool tour, bool rest, bool picker = false)
         {
             Directory.CreateDirectory(dir);
             VehicleEventLog.Enable();
@@ -78,7 +79,7 @@ namespace VeyraCity.Gameplay
             Application.logMessageReceived += OnLog;
             StartCoroutine(Watchdog());
             while (gf.Current == GameFlow.State.Boot) yield return null;
-            Say($"start: raceStarts={raceStarts} shunt={shunt} cameraTour={tour} trafficRest={rest} dir={dir}");
+            Say($"start: raceStarts={raceStarts} shunt={shunt} cameraTour={tour} trafficRest={rest} carPicker={picker} quality={QualitySettings.names[QualitySettings.GetQualityLevel()]} dir={dir}");
             gf.BeginAutomatedFreeRoam(12f);
             yield return null;
             yield return null;
@@ -93,6 +94,7 @@ namespace VeyraCity.Gameplay
             if (shunt) yield return Shunt();
             if (rest) yield return TrafficRest();
             if (tour) yield return CameraTour();
+            if (picker) yield return CarPicker();
             Finish(strict && failed > 0 ? 1 : 0, null);
         }
 
@@ -754,6 +756,108 @@ namespace VeyraCity.Gameplay
             if (!ChaseCamera.BodyTopAt(t, new Vector2(local.x, local.z), local.y + 3f, out float top)) return false;
             gap = local.y - top;
             return true;
+        }
+
+        // ------------------------------------------------------------------ C1: the free-roam car picker
+        /// <summary>
+        /// C1 (<c>-veyraCarPickerTest</c>): the garage's car picker lists every drivable catalog car with a real model and no box car
+        /// ("All cars unlocked", on by default); a screenshot of it; then three cars the save does not own, spread over the list, are
+        /// picked and driven out of the garage, 30 s each on the autopilot, with no error, exception or assert logged meanwhile.
+        /// </summary>
+        IEnumerator CarPicker()
+        {
+            var save = gf.Save;
+            if (save.Cars.Count > 1 && save.Owned(save.CurrentCar) != null) save.CurrentCar = save.Cars[1].CarId;   // not the first-owned fallback, so the remembered career car is really checked
+            string career0 = FreeRoamCars.CareerCar(save);
+            var cars = FreeRoamCars.Picker(gf.Database.Cars, save);
+            var ids = new List<string>();
+            foreach (var c in cars) ids.Add(c.Id);
+            int drivable = 0, boxCars = 0;
+            foreach (var c in gf.Database.Cars)
+            {
+                if (FreeRoamCars.Drivable(c)) drivable++;
+                else if (c != null && c.Model == null) boxCars++;
+            }
+            Say($"car picker: {cars.Count} cars (All cars unlocked {(save.Settings.AllCarsUnlocked ? "on" : "off")}, {save.Cars.Count} owned): {string.Join(", ", ids)}");
+            Check("car picker: every drivable modelled car, no box car", save.Settings.AllCarsUnlocked && cars.Count == drivable && cars.TrueForAll(FreeRoamCars.Drivable),
+                  $"{cars.Count} listed of {drivable} drivable; {boxCars} box cars left out");
+            gf.QaOpenCarPicker();
+            yield return new WaitForSecondsRealtime(2f);   // the garage, its display car and the menu settle
+            yield return new WaitForEndOfFrame();
+            ScreenCapture.CaptureScreenshot(Path.Combine(dir, "car_picker.png"));
+            yield return new WaitForSecondsRealtime(0.5f);
+            var unowned = cars.FindAll(c => save.Owned(c.Id) == null);
+            var picks = new List<CarEntry>();
+            foreach (int i in new[] { 0, unowned.Count / 2, unowned.Count - 1 })
+                if (i >= 0 && i < unowned.Count && !picks.Contains(unowned[i])) picks.Add(unowned[i]);
+            Check("car picker: three cars the save does not own", picks.Count == 3, $"{picks.Count} of {unowned.Count} unowned");
+            foreach (var car in picks)
+            {
+                int errors = 0;
+                string first = null;
+                void Count(string message, string stack, LogType type)
+                {
+                    if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
+                    errors++;
+                    if (first == null) first = message;
+                }
+                Application.logMessageReceived += Count;
+                gf.QaPickAndDrive(car.Id);
+                if (gf.PlayerHealth != null) gf.PlayerHealth.Restore(1e6f);   // as Run does for the first car: a knock in traffic must not wreck it
+                yield return null;
+                yield return null;
+                var start = gf.PlayerCar != null ? gf.PlayerCar.transform.position : Vector3.zero;
+                Vector3 last = start;
+                float t0 = Time.realtimeSinceStartup, distance = 0f;
+                bool shot = false;
+                while (Time.realtimeSinceStartup - t0 < 30f)
+                {
+                    var p = gf.PlayerCar;
+                    if (p != null)
+                    {
+                        var pos = p.transform.position;
+                        distance += Vector3.Distance(pos, last);
+                        last = pos;
+                    }
+                    if (!shot && Time.realtimeSinceStartup - t0 > 15f)
+                    {
+                        shot = true;
+                        ScreenCapture.CaptureScreenshot(Path.Combine(dir, $"drive_{car.Id}.png"));
+                    }
+                    yield return null;
+                }
+                Application.logMessageReceived -= Count;
+                string driving = gf.PlayerCarId;
+                Say($"car picker: {car.Id} ({car.Name}) drove {distance:0} m in 30 s on the autopilot, {errors} errors{(first != null ? $" (first: {first})" : "")}");
+                Check($"car picker: the player drives {car.Id}", driving == car.Id && save.CurrentCar == car.Id, $"driving {driving}, current car {save.CurrentCar}");
+                Check($"car picker: {car.Id} drove", distance > 50f, $"{distance:0} m in 30 s");
+                Check($"car picker: {car.Id} without errors", errors == 0, errors == 0 ? "no error, exception or assert" : $"{errors}, first: {first}");
+                if (car == picks[picks.Count - 1]) continue;   // the last car drives on into the race check
+                gf.QaOpenCarPicker();   // back to the picker for the next car
+                yield return new WaitForSecondsRealtime(1f);
+            }
+            Check("car picker: the career car is remembered", save.CareerCar == career0 && FreeRoamCars.CareerCar(save) == career0,
+                  $"career car {FreeRoamCars.CareerCar(save)}, remembered {save.CareerCar}, expected {career0}");
+
+            // the career is unchanged: a race starts in the career car, and free roam comes back in the picked car where the race car stood
+            string picked = save.CurrentCar;
+            var races = Career.QuickRaces();
+            var route = races.Count > 0 ? WorldData.Route(races[0].RouteId) : null;
+            if (route == null) { Check("car picker: a race in the career car", false, "no quick race with a route"); yield break; }
+            yield return CellStreamer.WaitUntilReady(route.Path.PositionAt(0f), 700f);
+            gf.StartRace(races[0], null, null);
+            CellStreamer.Focus(null);
+            yield return new WaitForSecondsRealtime(3f);   // the grid and the countdown
+            string raceCar = gf.PlayerCarId;
+            var racePos = gf.PlayerCar != null ? gf.PlayerCar.transform.position : Vector3.zero;
+            Check("car picker: the race uses the career car", raceCar == career0 && save.CurrentCar == picked, $"{races[0].RouteId}: race car {raceCar}, career car {career0}; current car {save.CurrentCar}");
+            gf.QaEndRace();   // Retire to free roam
+            yield return null;
+            yield return new WaitForFixedUpdate();
+            var after = gf.PlayerCar != null ? gf.PlayerCar.transform.position : Vector3.zero;
+            float moved = new Vector2(after.x - racePos.x, after.z - racePos.z).magnitude;
+            Check("car picker: free roam again in the picked car, where the race car stood", gf.PlayerCarId == picked && moved < 1f && Mathf.Abs(after.y - racePos.y) < 1f,
+                  $"driving {gf.PlayerCarId}, {moved:0.00} m along and {after.y - racePos.y:+0.00;-0.00} m up from the race car");
         }
     }
 }
