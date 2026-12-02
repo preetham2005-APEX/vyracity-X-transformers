@@ -90,7 +90,7 @@ namespace VeyraCity.Tests
                 Assert.IsFalse(form.Turret.gameObject.activeSelf, "turret stowed");
                 Assert.AreEqual(0f, car.RideHeightTrim, 2e-3f, "normal stance");
 
-                LogAssert.Expect(LogType.Log, new Regex(@"^\[Combat\] session: \d+ shots; hits: traffic 0 \(0 wrecked\), people 0, other bodies [1-9]"));
+                LogAssert.Expect(LogType.Log, new Regex(@"^\[Combat\] session: \d+ shots; hits: traffic 0, cars wrecked 0, people 0, other bodies [1-9]"));
                 Object.Destroy(car.gameObject);   // the weapon goes with the car and logs its session
                 yield return null;
             }

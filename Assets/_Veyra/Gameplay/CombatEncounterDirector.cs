@@ -36,7 +36,7 @@ namespace VeyraCity.Gameplay
             public CombatAIDriver Ai;
             public float FarFor, DeadFor, BadFor, UnderFire, RestHeight = -1f, MaxRise;
             public int HitsTaken;
-            public bool Down, WasPassing;
+            public bool Down, WasPassing, HardCrash;   // HardCrash: the arena counted its crash over HardCrashDv
         }
 
         GameFlow gf;
@@ -169,22 +169,22 @@ namespace VeyraCity.Gameplay
             {
                 var h = hostiles[i];
                 if (h.Car == null) { hostiles.RemoveAt(i); continue; }
-                h.Ai.Target = playerAlive ? player : null;
-                if (h.Down)
+                if (h.Down)   // a wreck neither aims nor fires (OnHostileDestroyed) and goes after WreckClearSeconds
                 {
                     h.DeadFor += dt;
                     if (h.DeadFor > profile.WreckClearSeconds) { Despawn(h); hostiles.RemoveAt(i); }
                     continue;
                 }
-                cars.Add(h.Car);
+                h.Ai.Target = playerAlive ? player : null;
                 float d = Vector3.Distance(h.Car.transform.position, player.transform.position);
                 h.FarFor = d > profile.DespawnDistance ? h.FarFor + dt : 0f;
                 if (h.FarFor > profile.DespawnAfter) { Despawn(h); hostiles.RemoveAt(i); toSpawn++; continue; }   // sent in again nearer
                 bool bad = h.Car.transform.up.y < 0.3f || h.Ai.StuckSeconds > profile.ReplaceAfter;
                 h.BadFor = bad ? h.BadFor + dt : 0f;
                 if (h.BadFor > (h.Car.transform.up.y < 0.3f ? 2f : 0.5f)) Replace(h);
+                if (h.Car != null) cars.Add(h.Car);   // T6 follow-up: after Replace, so the HUD never reads a despawned car
             }
-            if (toSpawn == 0 && hostiles.Count == 0)
+            if (toSpawn == 0 && cars.Count == 0)   // T6 follow-up: the wave is cleared at its last kill, not when that wreck is cleared
             {
                 if (breakTimer < 0f)
                 {
@@ -225,6 +225,8 @@ namespace VeyraCity.Gameplay
         {
             if (h.Down) return;
             h.Down = true;
+            h.Ai.Target = null;   // T6 follow-up: a wreck neither aims nor fires (VehicleHealth stops only its driving)
+            if (h.Combat != null) h.Combat.WeaponsFree = false;
             Kills++;
             if (gf.Save != null) gf.Save.HostileKills++;
             Reward(profile.CashPerKill * Mathf.Max(1, Wave), profile.XpPerKill * Mathf.Max(1, Wave), "HOSTILE DESTROYED");
@@ -297,6 +299,7 @@ namespace VeyraCity.Gameplay
             form.Bind(car, weapon);
             var combat = car.gameObject.AddComponent<VehicleCombatSystem>();
             combat.Bind(car, form, ai, weapon, null, playerOnly, null);   // only the player: never traffic, never people
+            combat.Fx.AiOwned = true;   // T6 follow-up: never the city's wreck-effect pool; its shots and servos are 3D sounds
             combat.AimErrorDeg = ai.AimErrorDeg;
             combat.SessionTag = car.name;
             combat.RequireClearShot = true;
@@ -359,6 +362,9 @@ namespace VeyraCity.Gameplay
         IEnumerator Arena(float seconds, string dir)
         {
             System.IO.Directory.CreateDirectory(dir);
+            // T6 follow-up: the free-roam autopilot drives the Ring at race pace (126-172 km/h in the merged arena, W1's lighter traffic), past
+            // the hostiles' top speed, so there was no fight; a player who fights drives at city speed
+            const float PlayerCap = 22f, HardCrashDv = 8f;
             while (gf.PlayerCar == null || gf.PlayerCombat == null || gf.Current != GameFlow.State.FreeRoam || gf.combatTrigger == null) yield return null;
             var sl = gf.Database != null ? gf.Database.StreetLife : null;
             var traffic = gf.GetComponentInChildren<TrafficSystem>();
@@ -377,7 +383,8 @@ namespace VeyraCity.Gameplay
             FrameCost.Reset();
             Begin(profile.ArenaHostiles, profile.ArenaSkill);
             Debug.Log($"[Arena] {profile.ArenaHostiles} hostiles at skill {profile.ArenaSkill:0.00} for {seconds:0} s; weapon damage to the player {durability.PlayerWeaponHitDamage}, " +
-                      $"to hostiles {durability.CarWeaponHitDamage} (VehicleDurability v{durability.TuningVersion}); hostile cone {profile.WeaponConeDeg} deg, {profile.WeaponShotsPerSecond}/s");
+                      $"to hostiles {durability.CarWeaponHitDamage} (VehicleDurability v{durability.TuningVersion}); hostile cone {profile.WeaponConeDeg} deg, {profile.WeaponShotsPerSecond}/s; " +
+                      $"the player's autopilot held to {PlayerCap * 3.6f:0} km/h");
             int shotsAtHostiles = 0, hitsOnHostiles = 0, hostileShots = 0, hitsTaken = 0, noSightShots = 0, respawns = 0, snaps = 0, skip = 0, hitches = 0;
             float damageTaken = 0f, hostileFireSeconds = 0f, hostileShotSeconds = 0f, maxStuck = 0f, maxRise = 0f, playerRise = 0f, playerRest = -1f;
             var frames = new List<float>(16384);
@@ -386,7 +393,17 @@ namespace VeyraCity.Gameplay
             var hookedHostiles = new HashSet<VehicleCombatSystem>();
             bool wasDown = false;
             var stateSeconds = new float[4];
-            int passRuns = 0;
+            int passRuns = 0, hardCrashes = 0;
+            float worstCrash = 0f;
+            VehicleDriver hookedDriver = null;
+            VehicleDriver.ControlsFilter cap = (ref VehicleControls c, in DriverIntent intent, float step) =>
+            {
+                var car = gf.PlayerCar;
+                if (car == null) return;
+                float over = car.State.Speed - PlayerCap;
+                if (over > -2f) { c.Throttle = Mathf.Min(c.Throttle, Mathf.Clamp01(-over * 0.15f)); c.ExtraThrust = 0f; }
+                if (over > 0f) c.Brake = Mathf.Max(c.Brake, Mathf.Clamp01(over * 0.2f));
+            };
             Action<VehicleCombatSystem> onPlayerFired = c => { if (IsHostile(c.Target)) shotsAtHostiles++; };
             Action<LaserImpact> onPlayerImpact = hit => { var h = Find(hit.Body); if (h != null) { hitsOnHostiles++; h.HitsTaken++; } };
             Action<VehicleHealth, float, Vector3> onPlayerDamaged = (vh, amount, at) => damageTaken += amount;
@@ -418,6 +435,12 @@ namespace VeyraCity.Gameplay
                     hookedPlayer = gf.PlayerHealth;
                     if (hookedPlayer != null) hookedPlayer.Damaged += onPlayerDamaged;
                 }
+                if (gf.PlayerDriver != hookedDriver)   // a new driver with every player car (respawns)
+                {
+                    if (hookedDriver != null) hookedDriver.PostProcess -= cap;
+                    hookedDriver = gf.PlayerDriver;
+                    if (hookedDriver != null) hookedDriver.PostProcess += cap;
+                }
                 foreach (var h in hostiles)
                     if (h.Combat != null && hookedHostiles.Add(h.Combat)) { h.Combat.Fired += onHostileFired; h.Combat.Impact += onHostileImpact; }
                 // the scripted trigger: fire while the auto-aim holds a hostile inside its cone
@@ -430,7 +453,13 @@ namespace VeyraCity.Gameplay
                 wasDown = down;
                 foreach (var h in hostiles)
                 {
-                    if (h.Car == null || h.Down) continue;
+                    if (h.Car == null) continue;
+                    if (h.Health != null)
+                    {
+                        if (!h.HardCrash && h.Health.MaxCrashDv > HardCrashDv) { h.HardCrash = true; hardCrashes++; }
+                        worstCrash = Mathf.Max(worstCrash, h.Health.MaxCrashDv);
+                    }
+                    if (h.Down) continue;
                     stateSeconds[(int)h.Ai.State] += dt;
                     if (h.Ai.Passing && !h.WasPassing) passRuns++;
                     h.WasPassing = h.Ai.Passing;
@@ -464,6 +493,7 @@ namespace VeyraCity.Gameplay
                 yield return null;
             }
             trigger.Fire = false;
+            if (hookedDriver != null) hookedDriver.PostProcess -= cap;
             frames.Sort();
             float sum = 0f;
             foreach (var f in frames) sum += f;
@@ -477,7 +507,7 @@ namespace VeyraCity.Gameplay
                       $"hostiles: {hostileShots} shots, {hitsTaken} hits on the player ({(hostileShots > 0 ? 100f * hitsTaken / hostileShots : 0f):0} %), {noSightShots} without a line of sight; " +
                       $"{weaponDamage:0} weapon damage over {hostileShotSeconds:0.0} s of a hostile with a clear shot ({hostileFireSeconds:0.0} s trigger held) = the player survives {survive:0.0} s of one hostile's focused fire " +
                       $"(all damage taken {damageTaken:0}, crashes included) | " +
-                      $"max body rise: hostiles {maxRise:0.00} m, player {playerRise:0.00} m | max AI stuck {maxStuck:0.0} s | frames: {ft} | {snaps} screenshots in {dir}");
+                      $"max body rise: hostiles {maxRise:0.00} m, player {playerRise:0.00} m | max AI stuck {maxStuck:0.0} s | hostiles with a crash over {HardCrashDv:0} m/s: {hardCrashes} (worst {worstCrash:0.0} m/s) | frames: {ft} | {snaps} screenshots in {dir}");
             Debug.Log("[Arena] " + FrameCost.Report());
             Debug.Log($"[Arena] passes {passRuns}, hostile states over time: {stateSeconds[0]:0} s approach, {stateSeconds[1]:0} s engage, {stateSeconds[2]:0} s evade, {stateSeconds[3]:0} s recover");
             End();

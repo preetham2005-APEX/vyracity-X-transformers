@@ -46,8 +46,11 @@ namespace VeyraCity.Tests
             float kill = FireUntil(form, d.CarHealth / d.CarWeaponHitDamage, 0.75f, 0f, 0f);
             // one hostile at skill 0.55 fires in bursts (stop under 10 % of the cell, start over 76 %) and half its shots land: 15-25 s
             var hostile = Object.Instantiate(form);
-            hostile.ShotsPerSecond = CombatEncounterProfile.Defaults.WeaponShotsPerSecond;
-            var t = CombatEncounterProfile.Defaults.Driver;
+            // T6 follow-up: the shipped encounter asset (it overrides the code defaults), as the game plays it
+            var enc = AssetDatabase.LoadAssetAtPath<CombatEncounterProfile>("Assets/_Veyra/Data/Combat/CombatEncounter.asset");
+            if (enc == null) enc = CombatEncounterProfile.Defaults;
+            hostile.ShotsPerSecond = enc.WeaponShotsPerSecond;
+            var t = enc.Driver;
             float survive = FireUntil(hostile, d.CarHealth / d.PlayerWeaponHitDamage, 0.5f, t.BurstStop, Mathf.Lerp(t.BurstStartLow, t.BurstStartHigh, 0.55f));
             Object.DestroyImmediate(hostile);
             Debug.Log($"[T6] balance: the player destroys a hostile in {kill:0.0} s of fire at 75 % hits; the player survives {survive:0.0} s of one hostile's fire at 50 %");
@@ -117,6 +120,72 @@ namespace VeyraCity.Tests
                     Object.DestroyImmediate(target.gameObject);
                 }
             }
+        }
+
+        [Test]
+        public void Hostile_PullsOutOnlyIntoAClearLane_AndGoesBackForAnOncomingCar()
+        {
+            // T6 follow-up (BUG-253): the next lane is checked as far as an oncoming car closes in (84 m at 10 m/s), not only as far as the
+            // hostile's own look-ahead (26 m), and a car coming at it ends an overtake
+            using (var r = new CombatTestRig())
+            {
+                var hostile = r.H.Vehicle;
+                var origin = new Vector3(0f, 0f, 8000f);   // outside the city: no road near, so no route (it drives at the goal)
+                hostile.ResetTo(origin + Vector3.up * 0.6f, Quaternion.identity);
+                r.H.Settle(1f);
+                var target = VehicleFactory.Create(CombatTestRig.KiteDefinition(), null, CombatTestRig.DryAsphalt(), origin + Vector3.forward * 500f, Quaternion.identity, false);
+                target.Body.isKinematic = true;
+                var stopped = Box(origin + new Vector3(0f, 0.8f, 26f), true);
+                var coming = Box(origin + new Vector3(-3.4f, 0.8f, 75f), false);
+                var ai = hostile.gameObject.AddComponent<CombatAIDriver>();
+                try
+                {
+                    ai.Init(hostile, target, 0.6f, new CombatAITuning(), null);
+                    ai.Armed = () => false;
+                    ai.Energy01 = () => 1f;
+                    ai.Health01 = () => 1f;
+                    Decide(r.H, ai);
+                    Assert.IsFalse(ai.Overtaking, "a car in the next lane 70 m ahead (past its own 26 m look-ahead): it waits behind the stopped car");
+                    coming.transform.position = origin + new Vector3(-3.4f, 0.8f, -200f);   // gone by (moved through the transform: SyncTransforms carries it)
+                    Decide(r.H, ai);
+                    Assert.IsTrue(ai.Overtaking, "the next lane clear: it pulls out round the stopped car");
+                    stopped.transform.position = origin + new Vector3(30f, 0.8f, 0f);   // out of its way
+                    var p = hostile.transform.position;
+                    coming.transform.position = new Vector3(p.x, 0.8f, p.z + 30f);
+                    coming.linearVelocity = new Vector3(0f, 0f, -12f);
+                    Decide(r.H, ai);
+                    Assert.IsFalse(ai.Overtaking, "a car coming at it: back to its own lane");
+                }
+                finally
+                {
+                    Object.DestroyImmediate(stopped.gameObject);
+                    Object.DestroyImmediate(coming.gameObject);
+                    Object.DestroyImmediate(target.gameObject);
+                }
+            }
+        }
+
+        /// <summary>One physics step at 10 m/s, then one decision of the hostile.</summary>
+        static void Decide(VehicleTestHarness h, CombatAIDriver ai)
+        {
+            h.Vehicle.Body.linearVelocity = h.Vehicle.transform.forward * 10f;
+            Physics.SyncTransforms();
+            h.Step();
+            ai.ReadIntent();
+        }
+
+        /// <summary>A car-sized box with a body: kinematic (a stopped car) or free and weightless (it keeps the velocity it is given).</summary>
+        static Rigidbody Box(Vector3 at, bool kinematic)
+        {
+            var go = new GameObject("TestCar");
+            go.transform.position = at;
+            go.AddComponent<BoxCollider>().size = new Vector3(1.9f, 1.5f, 4.5f);
+            var rb = go.AddComponent<Rigidbody>();
+            rb.isKinematic = kinematic;
+            rb.useGravity = false;
+            rb.linearDamping = 0f;
+            rb.constraints = RigidbodyConstraints.FreezeRotation;
+            return rb;
         }
 
         static bool Run(CombatAIDriver ai, float seconds) => Run(ai, seconds, out _);

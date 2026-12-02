@@ -86,6 +86,7 @@ namespace VeyraCity.Gameplay
             shieldUntil = Time.time + shieldSeconds;
             if (carDamage != null) carDamage.SmokeFloor01 = 0f;
             if (lamps != null) lamps.Dead = false;
+            CombatFxPool.ReleaseEverywhere(transform);   // T6 follow-up: no wreck smoke or fire left riding on a restored car
             Burn(false);
             bool changed = Condition != State.Healthy;
             Condition = State.Healthy;

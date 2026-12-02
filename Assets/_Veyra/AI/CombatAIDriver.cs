@@ -86,6 +86,8 @@ namespace VeyraCity.AI
         static int lastRouteFrame = -1;   // one route search per frame across all hostiles (a search costs a few ms)
         /// <summary>T6: seconds left of the current pass run (0 when holding or approaching).</summary>
         public bool Passing => passLeft > 0f;
+        /// <summary>T6 follow-up: pulling out round a stopped or queued car, in the next lane.</summary>
+        public bool Overtaking => overtakeLeft > 0f;
         float thr, brk, steer, wheelbase = 2.6f, maxSteerRad = 0.6f, mu = 1f;
         int routeIndex;
         Vector3 routeGoal;
@@ -173,7 +175,8 @@ namespace VeyraCity.AI
                     float gap = Mathf.Lerp(Tuning.HoldGapLow, Tuning.HoldGapHigh, Skill);
                     want = Mathf.Min(theirs + Mathf.Clamp((DistanceToTarget - gap) * 0.5f, -8f, 12f), trailCurve);
                     holdFor += dt;
-                    if (holdFor > Mathf.Lerp(Tuning.PassEveryLow, Tuning.PassEveryHigh, Skill) && trailCurve > theirs + 4f) { passLeft = Tuning.PassSeconds; holdFor = 0f; }
+                    if (holdFor > Mathf.Lerp(Tuning.PassEveryLow, Tuning.PassEveryHigh, Skill) && trailCurve > theirs + 4f && NextLaneClear(pos, LookRange(v + OncomingSpeed)))
+                    { passLeft = Tuning.PassSeconds; holdFor = 0f; }   // T6 follow-up: only into a clear lane
                 }
             }
             else
@@ -333,18 +336,46 @@ namespace VeyraCity.AI
         float Avoid(Vector3 pos, float v, ref float want)
         {
             var t = Vehicle.transform;
-            float range = Tuning.LookBase + v * Tuning.LookSeconds;
+            // T6 follow-up (hostiles hit traffic at 21-26 m/s in the merged arena): every traffic car read as stopped (a kinematic body reports
+            // no velocity), so they pulled out round moving cars, and an overtake ignored what was ahead until 6 m. Now: the lane speed, the
+            // next lane checked along the road, the stopping limit kept while overtaking, and a look-ahead at least the stopping distance.
+            // In the next lane (an overtake or a pass run) it looks as far as an oncoming car closes in, and goes back when one comes.
+            float near = Tuning.LookBase + v * Tuning.LookSeconds;
+            float range = LookRange(passLeft > 0f || overtakeLeft > 0f ? v + OncomingSpeed : v);
             Vector3 from = pos + t.up * 0.9f + t.forward * 1.5f;
             if (!Cast(from, t.forward, range, out float dist, out Rigidbody other)) return 0f;
-            float theirs = other != null ? Mathf.Max(0f, Vector3.Dot(other.linearVelocity, t.forward)) : 0f;
+            float along = other != null ? Vector3.Dot(VelocityOf(other), t.forward) : 0f;
+            if (along < -2f) overtakeLeft = passLeft = 0f;   // a car coming at it: it is in that car's lane, so back to its own
+            float theirs = Mathf.Max(0f, along);
             Cast(from, Quaternion.AngleAxis(-22f, t.up) * t.forward, range, out float leftFree, out _);
             Cast(from, Quaternion.AngleAxis(22f, t.up) * t.forward, range, out float rightFree, out _);
-            bool stoppedCar = other != null && theirs < Tuning.OvertakeBelow && dist > 6f;
-            if (stoppedCar && leftFree >= range - 0.01f) overtakeLeft = Tuning.OvertakeSeconds;   // pull out round a queued or stopped car
-            if (overtakeLeft > 0f && dist > 6f) { want = Mathf.Min(want, Tuning.OvertakeSpeed); return 0f; }   // slowly, the next lane may carry oncoming cars
-            want = Mathf.Min(want, theirs + Mathf.Sqrt(2f * 5f * Mathf.Max(0f, dist - 5f)));
+            bool stoppedCar = other != null && along > -2f && theirs < Tuning.OvertakeBelow && dist > 6f;
+            if (stoppedCar && leftFree >= range - 0.01f && NextLaneClear(pos, LookRange(v + OncomingSpeed)))
+                overtakeLeft = Tuning.OvertakeSeconds;   // pull out round a queued or stopped car when the next lane is clear along the road
+            float stop = theirs + Mathf.Sqrt(2f * ObstacleDecel * Mathf.Max(0f, dist - 5f));   // what still stops behind it
+            if (overtakeLeft > 0f && dist > 6f) { want = Mathf.Min(want, Mathf.Min(Tuning.OvertakeSpeed, stop)); return 0f; }   // slowly, and never into what is ahead
+            want = Mathf.Min(want, stop);
             float side = rightFree >= leftFree ? 1f : -1f;
-            return side * 0.4f * (1f - Mathf.Clamp01(dist / range));
+            return side * 0.4f * (1f - Mathf.Clamp01(dist / near));   // no swerve for what is beyond the old look-ahead
+        }
+
+        /// <summary>T6 follow-up: the braking the obstacle speed limit and look-ahead assume, m/s^2.</summary>
+        const float ObstacleDecel = 5f;
+
+        /// <summary>T6 follow-up: an obstacle's velocity; a kinematic traffic car moved by MovePosition reports none, so its lane speed is read.</summary>
+        static Vector3 VelocityOf(Rigidbody rb) => rb.isKinematic && rb.TryGetComponent<TrafficCar>(out var tc) ? tc.Forward * tc.Speed : rb.linearVelocity;
+
+        /// <summary>T6 follow-up: the oncoming speed allowed for before it pulls into the next lane, m/s (city traffic, about 54 km/h).</summary>
+        const float OncomingSpeed = 15f;
+
+        /// <summary>T6 follow-up: how far ahead it looks at this closing speed: at least the stopping distance at ObstacleDecel.</summary>
+        float LookRange(float v) => Mathf.Max(Tuning.LookBase + v * Tuning.LookSeconds, Tuning.LookBase + v * 0.6f + v * v / (2f * ObstacleDecel));
+
+        /// <summary>T6 follow-up: the next lane over (LaneShift to the left) is clear along the road this far: checked before an overtake or a pass run.</summary>
+        bool NextLaneClear(Vector3 pos, float range)
+        {
+            var t = Vehicle.transform;
+            return !Cast(pos + t.up * 0.9f + t.forward * 1.5f - t.right * Tuning.LaneShift, t.forward, range, out _, out _);
         }
 
         bool Cast(Vector3 from, Vector3 dir, float range, out float dist, out Rigidbody other)

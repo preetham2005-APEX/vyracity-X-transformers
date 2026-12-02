@@ -331,9 +331,8 @@ namespace VeyraCity.Gameplay
 
         /// <summary>CB 4.2: the session summary logged when the weapon goes: playtest evidence in Player.log.</summary>
         public string SessionLine() =>
-            $"[Combat] session: {ShotsFired} shots; hits: traffic {Hits(ImpactKind.Traffic) + Hits(ImpactKind.Wreck)} " +
-            $"({Hits(ImpactKind.Wreck)} wrecked), people {Hits(ImpactKind.Walker)}, other bodies {Hits(ImpactKind.Body)}, " +
-            $"walls/road {Hits(ImpactKind.Static)}";
+            $"[Combat] session: {ShotsFired} shots; hits: traffic {Hits(ImpactKind.Traffic)}, cars wrecked {Hits(ImpactKind.Wreck)}, " +
+            $"people {Hits(ImpactKind.Walker)}, other bodies {Hits(ImpactKind.Body)}, walls/road {Hits(ImpactKind.Static)}";   // T6 follow-up: a kill is not a traffic hit
 
         void OnDestroy()
         {
