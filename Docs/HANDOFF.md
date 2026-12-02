@@ -84,6 +84,12 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   Re-run them after a vegetation or road change: `Logs\W2\run.ps1 -Stage world` (not `propclear` alone: without a drive-surface rebuild
   it puts props T3 / T4 re-grounded back at their data heights). Count every tree source: `-Stage census`. QA: `-veyraTreeHitTest 8`
   (`Logs\W2\run.ps1 -Stage treehit`). `WorldData.GroundHeight` now skips trunk and lamp colliders.
+- **C1 merged** (2026-12-02, b6cc3e909 = the combat lane's 36ef1d311; PROJECT_STATUS row "C1"): all cars unlocked in free roam. Setting
+  `SettingsData.AllCarsUnlocked` (on by default, also for old saves; Settings row "All cars unlocked (free roam)"). `Gameplay/FreeRoamCars`:
+  `Picker` (every drivable modelled car plus the owned ones), `CareerCar` (the owned car races use; `SaveData.CareerCar`), `ApplySetting`.
+  GameFlow: My cars from the picker, `StartRace` respawns the career car, free roam swaps the picked car back in place after a race (ground
+  probe from 3 m above: not the BUG-188 33 m pattern), Upgrades / Paint off for an unowned car. Career prices, levels and rewards unchanged.
+  QA: `Logs\QA\run.ps1 -Stage picker` (`-veyraCarPickerTest`, 14 checks). Integration regression `Logs/MERGE_C1/`: everything passes.
 
 ## Next
 - **LANES (the user's request, 2026-12-01):** two Claude Code sessions in parallel. This one ("veyra-world", `D:\VeyraCity`,
