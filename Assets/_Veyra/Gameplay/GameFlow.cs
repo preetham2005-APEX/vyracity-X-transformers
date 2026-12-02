@@ -108,6 +108,7 @@ namespace VeyraCity.Gameplay
         Chapter currentChapter;
         bool paused;
         string testDriveCar;   // CB 3.1: the catalog car F5 put the player in (free roam); null = the save's own car
+        string playerCarId;    // C1: the catalog car the player is driving now (null between cars)
         float saveTimer;
         Transform garageRoot;
         GameObject garageDisplay;
@@ -139,7 +140,7 @@ namespace VeyraCity.Gameplay
             foreach (var arg in a)
             {
                 // Automated verification runs must keep ticking without focus and keep the window size they were given.
-                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg.StartsWith("-veyraCombatTest") || arg.StartsWith("-veyraCombatArena") || arg == "-veyraRaceStartTest" || arg == "-veyraShuntTest" || arg == "-veyraCameraTour" || arg == "-veyraTrafficRestTest" || arg == "-autotest") { automated = true; Application.runInBackground = true; }
+                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg.StartsWith("-veyraCombatTest") || arg.StartsWith("-veyraCombatArena") || arg == "-veyraRaceStartTest" || arg == "-veyraShuntTest" || arg == "-veyraCameraTour" || arg == "-veyraTrafficRestTest" || arg == "-veyraCarPickerTest" || arg == "-autotest") { automated = true; Application.runInBackground = true; }
                 if (arg.StartsWith("-screen-")) keepDisplay = true;
             }
             cam = chaseCamera != null ? chaseCamera.GetComponent<Camera>() : Camera.main;
@@ -1049,6 +1050,25 @@ namespace VeyraCity.Gameplay
             return SpawnCar(entry, entry.Definition, entry.DefaultPaint, pose, true);
         }
 
+        /// <summary>C1 QA: the garage's car picker, as the pause menu's Garage and My cars open it.</summary>
+        internal void QaOpenCarPicker() { EnterGarage(); ShowMyCars(); }
+
+        /// <summary>C1 QA: picks <paramref name="carId"/> as the picker's entry does and drives out as the garage's Drive does, on the autopilot.</summary>
+        internal void QaPickAndDrive(string carId)
+        {
+            PickCar(carId);
+            garageRoot.gameObject.SetActive(false);
+            if (garageDisplay != null) Destroy(garageDisplay);
+            EnterFreeRoam(false);
+            SetPlayerAutopilot(true);
+        }
+
+        /// <summary>C1: the catalog car the player is driving now (null between cars).</summary>
+        internal string PlayerCarId => playerCarId;
+
+        /// <summary>C1 QA: leaves a race for free roam, as the pause menu's "Retire to free roam" and the results' Continue do.</summary>
+        internal void QaEndRace() => EndRaceToFreeRoam();
+
         /// <summary>P0 QA: the player becomes the catalog car <paramref name="carId"/> at <paramref name="pose"/> (the F5 test drive, by id; the save is not touched).</summary>
         internal VehicleController QaSwapCar(string carId, Pose pose)
         {
@@ -1341,10 +1361,11 @@ namespace VeyraCity.Gameplay
                     if (s.Surface == db.DryAsphalt) s.Surface = roadSurfaceRuntime;
         }
 
-        void SpawnPlayer(Pose pose)
+        void SpawnPlayer(Pose pose, string carId = null)
         {
             DespawnPlayer();
-            var entry = db.Car(save.CurrentCar);
+            var entry = db.Car(carId ?? save.CurrentCar);
+            playerCarId = entry.Id;
             var owned = save.Owned(entry.Id) ?? new OwnedCar { CarId = entry.Id, Paint = entry.DefaultPaint };
             var def = Upgrade.Build(entry, owned);
             player = SpawnCar(entry, def, owned.Paint, pose, true);
@@ -1570,6 +1591,7 @@ namespace VeyraCity.Gameplay
             playerForm = null;
             playerCombat = null;
             testDriveCar = null;
+            playerCarId = null;
         }
 
         void SetPlayerAutopilot(bool on)
@@ -1646,7 +1668,9 @@ namespace VeyraCity.Gameplay
             hud.SetRace(null);
             hud.Visible = true;
             if (chaseCamera != null) chaseCamera.enabled = true;
+            FreeRoamCars.ApplySetting(save);   // C1: with unlocked cars off, an unowned picked car goes back to the career car
             if (player == null || !keepPosition) { var home = HomePose(); SpawnPlayer(home); VehiclePlacement.Place(player, home.position, home.rotation); }
+            else if (playerCarId != save.CurrentCar && testDriveCar == null) SwapPlayerCar(save.CurrentCar);   // C1: back from a race in the career car
             playerNitro.PassiveRegen = 0f;
             playerDrift.RouteProgress = null;
             traffic.Active = save.Settings.TrafficDensity > 0;
@@ -1868,18 +1892,24 @@ namespace VeyraCity.Gameplay
             if (!Debug.isDebugBuild || paused || menu.AnyOpen || player == null || Current != State.FreeRoam) return;
             string next = NextCarId(db.Cars, testDriveCar ?? save.CurrentCar);
             if (next == null) return;
+            SwapPlayerCar(next);   // the save keeps its own car
+            testDriveCar = next;
+            hud.ShowToast(db.Car(next).Name + "  (F5: next car)", UIKit.Good);
+        }
+
+        /// <summary>The player becomes the catalog car <paramref name="carId"/> where it stands, facing the same way, at rest (F5; C1 after a race).</summary>
+        void SwapPlayerCar(string carId)
+        {
             var t = player.transform;
             var fwd = Vector3.ProjectOnPlane(t.forward, Vector3.up);
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;   // nose straight down or up
+            var rot = Quaternion.LookRotation(fwd);
             var pos = t.position;
-            pos.y = WorldData.GroundHeight(pos + Vector3.up * 3f, pos.y);
-            string own = save.CurrentCar;
-            save.CurrentCar = next;   // SpawnPlayer builds the car named here
-            SpawnPlayer(new Pose(pos, Quaternion.LookRotation(fwd)));
-            VehiclePlacement.Place(player, pos, Quaternion.LookRotation(fwd));   // P4: at the new car's rest height
-            save.CurrentCar = own;
-            testDriveCar = next;
-            hud.ShowToast(db.Car(next).Name + "  (F5: next car)", UIKit.Good);
+            // BUG-188: the ground from just above the car (VehiclePlacement.Place probes from 33 m up and would take a deck or a hill over it)
+            pos.y = WorldData.GroundHeight(pos + Vector3.up * 3f, pos.y, above: 0f);
+            SpawnPlayer(new Pose(pos, rot), carId);
+            player.ResetTo(pos + Vector3.up * (player.RestHeight + VehiclePlacement.Margin), rot);   // P4: at the new car's rest height, at rest
+            Physics.SyncTransforms();
         }
 
         /// <summary>CB 4.3: a camera kick (the chase camera's own shake) when the turret deploys or stows.</summary>
@@ -1903,7 +1933,7 @@ namespace VeyraCity.Gameplay
             for (int k = 1; k <= cars.Length; k++)
             {
                 var c = cars[(start + k + cars.Length) % cars.Length];
-                if (c.Definition != null && c.Model != null && !c.AIOnly) return c.Id;
+                if (FreeRoamCars.Drivable(c)) return c.Id;
             }
             return null;
         }
@@ -2026,7 +2056,8 @@ namespace VeyraCity.Gameplay
             race.Setup(def, route.Path);
             int n = Mathf.Clamp(def.Opponents, 0, 7);
             var gridPose = race.GridPose(n);
-            if (player == null) SpawnPlayer(gridPose);
+            string careerCar = FreeRoamCars.CareerCar(save);
+            if (player == null || playerCarId != careerCar) SpawnPlayer(gridPose, careerCar);   // C1: never an unlocked or F5 car in a race
             VehiclePlacement.Place(player, gridPose.position, gridPose.rotation);   // P4: at the suspension's rest height, at rest, from the same helper as every respawn
             if (chaseCamera != null) { chaseCamera.enabled = true; chaseCamera.SetTarget(player); }
             hud.Visible = true;
@@ -2284,11 +2315,13 @@ namespace VeyraCity.Gameplay
         void ShowGarageMenu(int sel = 0)
         {
             var entry = db.Car(save.CurrentCar);
+            bool own = save.Owned(entry.Id) != null;   // C1: an unlocked car the save does not own has no upgrades or paint of its own
+            string unowned = own ? "" : "\n\nUnlocked for free roam: buy this car at the Dealership to upgrade or paint it.";
             var items = new List<MenuEntry>
             {
                 new MenuEntry("My cars", () => ShowMyCars(), CarInfo(entry, save.Owned(entry.Id))),
-                new MenuEntry("Upgrades", () => ShowUpgrades(0), "Engine, nitro, tyres, brakes, suspension and weight. Every part changes the physics, not just a number."),
-                new MenuEntry("Paint", () => ShowPaint(), "Change the colour of your current car."),
+                new MenuEntry("Upgrades", () => ShowUpgrades(0), "Engine, nitro, tyres, brakes, suspension and weight. Every part changes the physics, not just a number." + unowned) { Enabled = own },
+                new MenuEntry("Paint", () => ShowPaint(), "Change the colour of your current car." + unowned) { Enabled = own },
                 new MenuEntry("Dealership", () => ShowDealer(), "Buy new cars. Higher levels unlock faster machines."),
                 new MenuEntry("Drive", () => { garageRoot.gameObject.SetActive(false); if (garageDisplay != null) Destroy(garageDisplay); EnterFreeRoam(false); }, "Back to the city, starting at your lock-up on Juniper Lane."),
                 new MenuEntry("Main menu", () => { garageRoot.gameObject.SetActive(false); if (garageDisplay != null) Destroy(garageDisplay); ShowMainMenu(); }),
@@ -2312,16 +2345,28 @@ namespace VeyraCity.Gameplay
 
         void ShowMyCars()
         {
+            // C1: with "All cars unlocked" every drivable modelled car (unowned ones in their default paint, no upgrades) and the owned cars, else the owned cars
+            var cars = FreeRoamCars.Picker(db.Cars, save);
             var items = new List<MenuEntry>();
-            foreach (var oc in save.Cars)
+            foreach (var e in cars)
             {
-                var e = db.Car(oc.CarId);
-                if (e == null) continue;
-                var id = oc.CarId;
-                items.Add(new MenuEntry(e.Name, () => { save.CurrentCar = id; SaveSystem.Save(save); ShowDisplayCar(id); ShowGarageMenu(); }, CarInfo(e, oc), id == save.CurrentCar ? "CURRENT" : ""));
+                var id = e.Id;
+                var oc = save.Owned(id);
+                items.Add(new MenuEntry(e.Name, () => PickCar(id), CarInfo(e, oc), id == save.CurrentCar ? "CURRENT" : oc != null ? "OWNED" : ""));
             }
             items.Add(new MenuEntry("Back", () => ShowGarageMenu()));
-            menu.Show("MY CARS", $"{save.Cars.Count} OWNED", items, null, () => ShowGarageMenu(), 0, UIKit.Money(save.Cash), 0.05f);
+            string sub = save.Settings.AllCarsUnlocked ? $"{cars.Count} CARS, {save.Cars.Count} OWNED" : $"{save.Cars.Count} OWNED";
+            menu.Show("MY CARS", sub, items, null, () => ShowGarageMenu(), 0, UIKit.Money(save.Cash), 0.05f);
+        }
+
+        /// <summary>C1: the picker's choice becomes the current car; leaving an owned car for one the save does not own keeps it as the career car.</summary>
+        void PickCar(string id)
+        {
+            if (save.Owned(save.CurrentCar) != null) save.CareerCar = save.CurrentCar;
+            save.CurrentCar = id;
+            SaveSystem.Save(save);
+            ShowDisplayCar(id);
+            ShowGarageMenu();
         }
 
         void ShowDealer()
@@ -2466,6 +2511,8 @@ namespace VeyraCity.Gameplay
             Add("Camera effects", $"{Mathf.RoundToInt(st.CameraEffects * 100)}%", d => { st.CameraEffects = Mathf.Clamp01(st.CameraEffects + d * 0.25f); refresh(); }, "Speed field-of-view widening and shake (comfort setting).");
             Add("Traffic", traf[st.TrafficDensity], d => { st.TrafficDensity = Mathf.Clamp(st.TrafficDensity + d, 0, 3); refresh(); }, "Ambient traffic density in free roam.");
             Add("Parked cars", traf[Mathf.Clamp(st.ParkedCars, 0, 3)], d => { st.ParkedCars = Mathf.Clamp(st.ParkedCars + d, 0, 3); refresh(); }, "Cars parked along the kerbs in free roam.");
+            Add("All cars unlocked (free roam)", st.AllCarsUnlocked ? "On" : "Off", d => { st.AllCarsUnlocked = !st.AllCarsUnlocked; FreeRoamCars.ApplySetting(save); refresh(); },
+                "On: the garage's My cars offers every car for free roam, owned or not (unowned cars in their default paint, no upgrades). Career prices, levels and races are unchanged.");
             Add("AI difficulty", diff[st.Difficulty], d => { st.Difficulty = Mathf.Clamp(st.Difficulty + d, 0, 2); refresh(); }, "AI skill: Easy 0.88, Normal 0.94, Hard 0.99 of the racing line limit.");
             Add("Free roam time", tod[st.TimeOfDay], d => { st.TimeOfDay = (st.TimeOfDay + d + 4) % 4; refresh(); }, "Dynamic runs a 24-minute day; or lock the time.");
             items.Add(new MenuEntry("Back", back));
