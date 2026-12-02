@@ -46,8 +46,11 @@ namespace VeyraCity.Tests
             float kill = FireUntil(form, d.CarHealth / d.CarWeaponHitDamage, 0.75f, 0f, 0f);
             // one hostile at skill 0.55 fires in bursts (stop under 10 % of the cell, start over 76 %) and half its shots land: 15-25 s
             var hostile = Object.Instantiate(form);
-            hostile.ShotsPerSecond = CombatEncounterProfile.Defaults.WeaponShotsPerSecond;
-            var t = CombatEncounterProfile.Defaults.Driver;
+            // T6 follow-up: the shipped encounter asset (it overrides the code defaults), as the game plays it
+            var enc = AssetDatabase.LoadAssetAtPath<CombatEncounterProfile>("Assets/_Veyra/Data/Combat/CombatEncounter.asset");
+            if (enc == null) enc = CombatEncounterProfile.Defaults;
+            hostile.ShotsPerSecond = enc.WeaponShotsPerSecond;
+            var t = enc.Driver;
             float survive = FireUntil(hostile, d.CarHealth / d.PlayerWeaponHitDamage, 0.5f, t.BurstStop, Mathf.Lerp(t.BurstStartLow, t.BurstStartHigh, 0.55f));
             Object.DestroyImmediate(hostile);
             Debug.Log($"[T6] balance: the player destroys a hostile in {kill:0.0} s of fire at 75 % hits; the player survives {survive:0.0} s of one hostile's fire at 50 %");
