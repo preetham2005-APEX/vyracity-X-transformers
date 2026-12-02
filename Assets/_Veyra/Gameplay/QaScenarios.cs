@@ -44,6 +44,7 @@ namespace VeyraCity.Gameplay
 
         public static void Install(GameFlow flow, string[] args)
         {
+            if (TreeHitScenario.Install(flow, args)) return;   // W2: -veyraTreeHitTest (its own file)
             int raceStarts = 0;
             bool shunt = false, tour = false, rest = false, strict = false;
             string dir = null;

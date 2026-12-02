@@ -431,11 +431,20 @@ namespace VeyraCity.World
         /// falling back to <paramref name="fallback"/>. The default 30 m finds the ground from high above; a caller that knows its own level
         /// (a kerbside slot or a signal on a street under an overpass) passes 0, so the deck above is not taken for its ground (S1).
         /// </summary>
+        static readonly RaycastHit[] groundHits = new RaycastHit[16];
+
+        /// <summary>A prop collider (PropColliderBuilder): a tree trunk (W2: on every tree, Trunks_x_z) or a lamp pole. Not ground.</summary>
+        public static bool IsPropCollider(Collider c) => c.name.StartsWith("Trunks_") || c.name == "Lamp";
+
+        /// <summary>The highest surface under <paramref name="p"/> (cast from <paramref name="above"/> m over it), skipping trunks and lamp
+        /// poles: W2 gave every tree a trunk capsule, and a spawn or placement point within a trunk's radius would land on its top.</summary>
         public static float GroundHeight(Vector3 p, float fallback, int mask = VeyraCity.Core.VeyraLayers.WorldMask, float above = 30f)
         {
-            if (Physics.Raycast(new Vector3(p.x, p.y + above, p.z), Vector3.down, out var hit, above + 50f, mask, QueryTriggerInteraction.Ignore))
-                return hit.point.y;
-            return fallback;
+            int n = Physics.RaycastNonAlloc(new Vector3(p.x, p.y + above, p.z), Vector3.down, groundHits, above + 50f, mask, QueryTriggerInteraction.Ignore);
+            float best = float.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+                if (groundHits[i].point.y > best && !IsPropCollider(groundHits[i].collider)) best = groundHits[i].point.y;
+            return float.IsNegativeInfinity(best) ? fallback : best;
         }
 
         public static Color ParseColor(string hex, Color fallback)

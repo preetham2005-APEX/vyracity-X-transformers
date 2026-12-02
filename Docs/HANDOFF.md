@@ -78,13 +78,19 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   `Logs/MERGE_T6/`: everything passes. Left (combat lane notes): hostiles spend most of a fight approaching; the arena's autopilot crashes and
   gets stuck at times; hostiles ram traffic from behind at 20+ m/s and lift it (BUG-251). BUG-252 (world lane): automated runs stall at boot
   without window focus.
+- **W2 committed** (2026-12-02; PROJECT_STATUS row "W2"): about 40 % fewer trees (76,122 -> 46,256) and every tree solid. Steps (WorldBuildBatch):
+  `streettrees` (bakes the street trees, 23 m apart, into the InstancedPropRenderer; `StreetTrees` stays idle), `treethin` (the seeded
+  thinning of the data trees, list `Data/Derived/tree_thinning.csv`), `propcolliders` (a trunk capsule on every tree, sized from its bark).
+  Re-run them after a vegetation or road change: `Logs\W2\run.ps1 -Stage world` (not `propclear` alone: without a drive-surface rebuild
+  it puts props T3 / T4 re-grounded back at their data heights). Count every tree source: `-Stage census`. QA: `-veyraTreeHitTest 8`
+  (`Logs\W2\run.ps1 -Stage treehit`). `WorldData.GroundHeight` now skips trunk and lamp colliders.
 
 ## Next
 - **LANES (the user's request, 2026-12-01):** two Claude Code sessions in parallel. This one ("veyra-world", `D:\VeyraCity`,
   `feature/vehicle-combat`) keeps the world cards and integrates; "veyra-combat" works in the worktree `D:\VeyraCity-combat`
   (`feature/combat-2b`) on T5 and T6. One heavy process (Unity, build, game) at a time across both: `Tools/heavy_slot.ps1`.
   Coordination: `D:\VeyraCoord\BOARD.md`. Then T4 (D5 rollout, then the rest) here; T7 after T5 and T6 are merged.
-- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each (W1 done, T6 merged; W2 next): **W1** even less street life
+- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each (W1, W2 done, T6 merged; W3 next): **W1** even less street life
   (`StreetLifeProfile` v2: about 12 moving and 16 parked cars at Medium, own-road share about 15 %; R_STREETS before / after, each
   measure <= 55 %); **W2** about 40 % fewer trees by a seeded, re-runnable thinning rule (no bald patches), and every tree a car can
   reach with a static trunk capsule sized from its trunk (a 60 km/h hit stops the car, no launch); **W3** tunnels that look like

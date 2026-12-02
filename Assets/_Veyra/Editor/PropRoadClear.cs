@@ -158,6 +158,7 @@ namespace VeyraCity.EditorTools
             {
                 if (cell.Placements == null || cell.Prototype < 0 || cell.Prototype >= ipr.Prototypes.Length) continue;
                 if (cell.Scales != null && cell.Scales.Length > 0 && cell.Scales.All(s => Mathf.Approximately(s, 1.0001f))) continue;
+                if (ipr.Prototypes[cell.Prototype].Name == InstancedPropRenderer.StreetTreePrototype) continue;   // W2: baked at the widened kerb already
                 var bounds = cell.Bounds;
                 for (int i = 0; i < cell.Placements.Length; i++)
                 {

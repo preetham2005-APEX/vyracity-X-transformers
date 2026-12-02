@@ -46,6 +46,8 @@ namespace VeyraCity.World
 
         readonly Plane[] planes = new Plane[6];
         public static InstancedPropRenderer Instance { get; private set; }
+        /// <summary>W2: the prototype of the street trees the Editor bakes (StreetTreeBake); the runtime StreetTrees stays idle when it exists.</summary>
+        public const string StreetTreePrototype = "street_tree";
 
         void OnEnable()
         {

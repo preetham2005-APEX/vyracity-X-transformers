@@ -13,6 +13,8 @@ namespace VeyraCity.AI
     /// both sides of collector and arterial roads (skipping junctions, bridges and building footprints), and draws
     /// the ones near the player with GPU instancing. Trunk colliders (Phase B, D2 request): a pool of capsules
     /// (r 0.25 m × scale, 3.2 m high, layer Default) follows the trees within <see cref="ColliderRadius"/> of the player.
+    /// W2: superseded where the Editor has baked the street trees (StreetTreeBake: the same rule at 23 m, as InstancedPropRenderer
+    /// placements with static trunk capsules); then this component stays idle. Kept for scenes without the baked prototype.
     /// </summary>
     public sealed class StreetTrees : MonoBehaviour
     {
@@ -52,6 +54,13 @@ namespace VeyraCity.AI
         {
             var ipr = InstancedPropRenderer.Instance;
             if (ipr == null) { built = true; yield break; }
+            // W2: the street trees are baked into the InstancedPropRenderer in the Editor (StreetTreeBake), with static trunk capsules
+            if (System.Array.Exists(ipr.Prototypes, p => p != null && p.Name == InstancedPropRenderer.StreetTreePrototype))
+            {
+                built = true;
+                Debug.Log("[StreetTrees] baked in the InstancedPropRenderer (W2): idle");
+                yield break;
+            }
             foreach (var p in ipr.Prototypes)
             {
                 if (p == null || p.Mesh == null || p.IsLamp) continue;

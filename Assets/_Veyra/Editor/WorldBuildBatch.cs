@@ -60,6 +60,10 @@ namespace VeyraCity.EditorTools
                         case "hwlights": log.Append(HighwayLightsBuilder.Run()); break;
                         case "crowns": log.Append(CrownBuilder.Run()); break;
                         case "propclear": log.Append(PropRoadClear.Run()); break;
+                        // W2: street trees baked (then propclear), the data trees thinned, every tree a trunk capsule
+                        case "streettrees": log.Append(StreetTreeBake.Run()); break;
+                        case "treethin": log.Append(TreeThinning.Run()); break;
+                        case "propcolliders": log.Append(PropColliderBuilder.Build(false)).Append('\n'); break;
                         case "landmarks": log.Append(LandmarkBuilder.Run()); break;
                         case "port": log.Append(PortBuilder.Run()); break;
                         case "airfield": log.Append(AirfieldBuilder.Run()); break;
