@@ -17,7 +17,7 @@ namespace VeyraCity.Gameplay
     {
         /// <summary>CB16: how far a barrel slides back on its shot (m), how fast, and how fast it returns (s).</summary>
         public const float RecoilMetres = 0.07f, RecoilBackSeconds = 0.03f, RecoilReturnSeconds = 0.09f;
-        const float KickDeg = 1.5f, KickSeconds = 0.12f, HeatPerShot = 0.12f, HeatCoolPerSecond = 0.2f, MuzzleZ = 0.92f;
+        const float KickDeg = 1.5f, KickSeconds = 0.12f, HeatPerShot = 0.12f, HeatCoolPerSecond = 0.2f, MuzzleZ = 0.92f, TubeStartZ = 0.08f;
         static readonly Color HeatColour = new Color(4f, 1.1f, 0.25f, 1f);   // HDR, additive: at full heat
         static readonly float[] BarrelX = { -0.10f, 0.10f };
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
@@ -134,6 +134,15 @@ namespace VeyraCity.Gameplay
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterials = mats;
             r.shadowCastingMode = ShadowCastingMode.On;
+        }
+
+        /// <summary>C3: the line barrel <paramref name="barrel"/> sweeps and fires along at this yaw and pitch (relative to the car, deployed,
+        /// at rest), from where its tube starts on the cradle. The hull check: no part of it may pass through the car's own body.</summary>
+        public Ray BarrelRay(float yawDeg, float pitchDeg, int barrel)
+        {
+            Quaternion y = Quaternion.Euler(0f, yawDeg, 0f), p = Quaternion.Euler(pitchDeg, 0f, 0f);
+            Vector3 local = yaw.localPosition + y * (pitch.localPosition + p * new Vector3(BarrelX[barrel & 1], 0f, TubeStartZ));
+            return new Ray(transform.TransformPoint(local), transform.TransformDirection(y * p * Vector3.forward));
         }
 
         /// <summary>Where the barrels point once deployed: yaw and pitch in degrees, relative to the vehicle.</summary>

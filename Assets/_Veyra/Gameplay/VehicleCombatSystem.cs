@@ -19,6 +19,10 @@ namespace VeyraCity.Gameplay
     /// each landed hit is counted by kind for a <c>[Combat]</c> session line in the log. Allocation-free after
     /// <see cref="Bind"/> (the log line is written once, when the weapon goes); the cost shows in <see cref="FrameCost"/>
     /// as "Combat".
+    /// C3: the turret goes all the way round. The aim is the player's (the mouse or the right stick turn it; the lock keys hold the
+    /// nearest target, or cycle round the car); the auto-aim cone is round that aim, not the car's nose. With no aim input, no trigger
+    /// and no lock for <see cref="AimHoldSeconds"/> it goes back to the nose (an AI never aims: its aim is always its nose). The barrels
+    /// never fire through the car's own body: they rise where the hull is in the way, and a shot is held while it still is.
     /// </summary>
     public sealed class VehicleCombatSystem : MonoBehaviour
     {
@@ -38,6 +42,13 @@ namespace VeyraCity.Gameplay
         int targetWalker = -1;
         readonly int[] hitsByKind = new int[5];   // by ImpactKind
         float aimYaw, aimPitch, scanTimer, sinceMuzzleAlarm = 99f;
+        // C3: the free aim, a world heading (turning the car does not swing it) and a raise above the rest dip; the nose until the player aims
+        float aimHeading, aimRaise, sinceAim = 99f;
+        bool aimFree;
+        Rigidbody locked;
+        Collider[] ownColliders;
+        readonly List<Rigidbody> lockCandidates = new List<Rigidbody>(64);
+        readonly List<bool> lockHostile = new List<bool>(64);
         int barrel;
         /// <summary>Walkers this close to a firing turret run from it, m (at most every 0.4 s).</summary>
         const float MuzzlePanicRadius = 7f;
@@ -81,6 +92,19 @@ namespace VeyraCity.Gameplay
         public float AimErrorDeg { get; set; }
         Vector2 aimError;
 
+        /// <summary>C3: seconds with no aim input, no trigger and no lock before the aim goes back to the car's nose (and the camera behind the car).</summary>
+        public const float AimHoldSeconds = 1.5f;
+        /// <summary>C3: the aim is the player's (aim input, a lock, or the trigger held since), not the car's nose: the camera looks along it.</summary>
+        public bool Aiming => aimFree && WeaponsFree && form != null && form.IsAssault;
+        /// <summary>C3: where the aim points, flat, in world space (the car's nose unless <see cref="Aiming"/>).</summary>
+        public Vector3 AimDirection => Quaternion.Euler(0f, aimHeading, 0f) * Vector3.forward;
+        /// <summary>C3: the turret's yaw relative to the car now, degrees (-180..180, + = right): the HUD's turret indicator.</summary>
+        public float TurretYaw => aimYaw;
+        /// <summary>C3: the car the lock keys hold (the nearest in any direction, or cycled round the car), or null.</summary>
+        public Rigidbody LockedTarget => locked;
+        /// <summary>C3: no barrel passes through, or would fire into, the car's own body at the turret's pose now.</summary>
+        public bool HullClearNow => !HullBlocks(aimYaw, aimPitch);
+
         /// <summary>
         /// CB19-Q: what the auto-aim is tracking (a vehicle's centre of mass or a walker's chest) and whether it is inside the aim cone
         /// now (it had a clear line of sight at the last scan, 10 Hz). False with nothing tracked.
@@ -93,7 +117,7 @@ namespace VeyraCity.Gameplay
             else if (targetWalker < 0 || walkers == null || !walkers.ChestOf(targetWalker, out point)) return false;
             var turret = form != null ? form.Turret : null;
             Vector3 from = turret != null ? turret.Pitch.position : vehicle.transform.position;
-            inCone = Vector3.Angle(vehicle.transform.forward, point - from) <= (target != null ? profile.AutoAimConeDeg : profile.WalkerAimConeDeg);
+            inCone = Vector3.Angle(AimDirection, point - from) <= (target != null ? profile.AutoAimConeDeg : profile.WalkerAimConeDeg);   // C3: round the aim
             return true;
         }
 
@@ -114,6 +138,8 @@ namespace VeyraCity.Gameplay
             else if (t != null && t.Profile != null) profile = t.Profile;
             else if (profile == null) { profile = ScriptableObject.CreateInstance<CombatFormProfile>(); ownsProfile = true; }
             weapon = CombatMath.WeaponState.Full(profile);
+            ownColliders = v != null ? v.GetComponentsInChildren<Collider>(true) : null;   // C3: the hull the barrels never fire through
+            aimHeading = v != null ? Heading(v.transform.forward) : 0f;
             onArrived ??= OnArrived;   // one delegate for the lifetime: no allocation per shot
             if (fx == null) fx = CombatFxPool.Create(profile, onArrived);
             if (form != null)
@@ -155,8 +181,10 @@ namespace VeyraCity.Gameplay
                 sinceMuzzleAlarm += dt;
                 bool armed = WeaponsFree && form != null && form.IsAssault && form.Turret != null;
                 TriggerHeld = armed && intent.Fire;
+                UpdateAim(dt, armed, intent);   // C3: the free aim, the lock keys and the hold
                 Aim(dt, armed, intent.Fire);
-                if (armed && intent.Fire && (!RequireClearShot || ClearShot()) && weapon.TryFire(profile)) Fire();
+                // C3: never through our own body (held while the barrels are still rising clear of it)
+                if (armed && intent.Fire && !HullBlocks(aimYaw, aimPitch) && (!RequireClearShot || ClearShot()) && weapon.TryFire(profile)) Fire();
                 if (form != null && form.Turret != null) form.Turret.Animate(dt);   // CB16: after the shot, so its recoil shows this frame
                 fx.Tick(dt);
             }
@@ -178,7 +206,9 @@ namespace VeyraCity.Gameplay
                     FindTarget(turret.Pitch.position, firing);
                 }
             }
-            float wantYaw = 0f, wantPitch = profile.RestDepressionDeg;
+            // C3: with nothing tracked the barrels follow the free aim (relative to the car), raised or lowered from the rest dip
+            float wantYaw = aimFree ? Mathf.DeltaAngle(Heading(vehicle.transform.forward), aimHeading) : 0f;
+            float wantPitch = Mathf.Clamp(profile.RestDepressionDeg - aimRaise, -profile.MaxElevationDeg, profile.MaxDepressionDeg);
             Vector3 aimAt = default;
             bool tracking = false;
             if (target != null)
@@ -196,11 +226,14 @@ namespace VeyraCity.Gameplay
             if (tracking)
             {
                 var a = CombatMath.AimAngles(vehicle.transform.rotation, turret.Pitch.position, aimAt) + aimError;   // T6: an AI's aim error
-                wantYaw = Mathf.Clamp(a.x, -profile.MaxYawDeg, profile.MaxYawDeg);
+                wantYaw = a.x;
                 wantPitch = Mathf.Clamp(a.y, -profile.MaxElevationDeg, profile.MaxDepressionDeg);
             }
+            if (profile.MaxYawDeg < 180f) wantYaw = Mathf.Clamp(wantYaw, -profile.MaxYawDeg, profile.MaxYawDeg);   // C3: 180 = all the way round
+            // C3: the barrels rise where the hull is in the way, at the yaw they go to and the yaw they pass now
+            if (form.Deploy01 > 0f) wantPitch = Mathf.Min(ClearPitch(wantYaw, wantPitch), ClearPitch(aimYaw, wantPitch));
             float step = profile.SlewDegPerSec * dt;
-            aimYaw = Mathf.MoveTowards(aimYaw, wantYaw, step);
+            aimYaw = Mathf.DeltaAngle(0f, Mathf.MoveTowardsAngle(aimYaw, wantYaw, step));   // C3: the short way round, kept in -180..180
             aimPitch = Mathf.MoveTowards(aimPitch, wantPitch, step);
             turret.SetAim(aimYaw, aimPitch);
             if (form.Deploy01 > 0f) turret.Pose(form.Deploy01);
@@ -211,7 +244,15 @@ namespace VeyraCity.Gameplay
             target = null;
             targetWalker = -1;
             float best = float.MaxValue;
-            Vector3 fwd = vehicle.transform.forward;
+            Vector3 fwd = AimDirection;   // C3: the cone is round the aim, not the car's nose
+            if (locked != null)   // C3: a lock is tracked in any direction while it can be seen
+            {
+                aimError = AimErrorDeg > 0f ? UnityEngine.Random.insideUnitCircle * AimErrorDeg : Vector2.zero;
+                target = Cast(from, locked.worldCenterOfMass - from, profile.RangeMetres, out var seen) && seen.rigidbody == locked ? locked : null;
+                targetCar = null;
+                if (target != null) target.TryGetComponent(out targetCar);
+                return;
+            }
             if (traffic != null)
             {
                 var cars = traffic.Cars;
@@ -263,6 +304,157 @@ namespace VeyraCity.Gameplay
             if (angle > profile.AutoAimConeDeg) return;
             float score = angle + d * 0.05f - bonus;   // nearest the centre first, then nearer (T6: hostiles first)
             if (score < best) { best = score; target = rb; }
+        }
+
+        /// <summary>C3: the aim from the intent: the mouse or the stick turn it (any direction), the lock keys hold a target, and with no
+        /// aim input, no trigger and no lock for <see cref="AimHoldSeconds"/> it goes back to the car's nose. An AI never aims, so its
+        /// aim is always its nose, as before C3.</summary>
+        void UpdateAim(float dt, bool armed, in CombatIntent intent)
+        {
+            float nose = Heading(vehicle.transform.forward);
+            if (!armed) { aimFree = false; locked = null; sinceAim = 99f; }
+            else
+            {
+                if (intent.LockNearest) locked = locked != null ? null : PickLock(0);
+                if (intent.CycleTarget != 0) { var next = PickLock(intent.CycleTarget > 0 ? 1 : -1); if (next != null) locked = next; }
+                if (locked != null && !Lockable(locked)) locked = null;   // destroyed, gone or out of range
+                bool turned = intent.AimDelta.sqrMagnitude > 1e-8f;
+                if (turned)
+                {
+                    if (!aimFree) { aimHeading = nose; aimRaise = 0f; }   // it starts from the nose
+                    locked = null;   // the mouse or the stick take over from a lock
+                    aimHeading = Mathf.Repeat(aimHeading + intent.AimDelta.x, 360f);
+                    aimRaise = Mathf.Clamp(aimRaise + intent.AimDelta.y, profile.RestDepressionDeg - profile.MaxDepressionDeg, profile.RestDepressionDeg + profile.MaxElevationDeg);
+                    aimFree = true;
+                }
+                if (locked != null) aimFree = true;
+                sinceAim = turned || locked != null || (intent.Fire && aimFree) ? 0f : sinceAim + dt;
+                if (aimFree && sinceAim >= AimHoldSeconds) aimFree = false;   // back to the nose; the camera eases back behind the car
+            }
+            if (!aimFree) { aimHeading = nose; aimRaise = 0f; }
+            else if (locked != null)
+            {
+                Vector3 to = locked.worldCenterOfMass - vehicle.transform.position;
+                if (to.x * to.x + to.z * to.z > 0.01f) aimHeading = Heading(to);
+            }
+        }
+
+        static float Heading(Vector3 v) => Mathf.Atan2(v.x, v.z) * Mathf.Rad2Deg;
+
+        /// <summary>C3: a target for the lock keys: <paramref name="dir"/> 0 the nearest in any direction (a hostile first), +1 / -1 the next
+        /// one clockwise / anticlockwise round the car from the aim. Only targets in range with a clear line; null when there is none.</summary>
+        Rigidbody PickLock(int dir)
+        {
+            var turret = form != null ? form.Turret : null;
+            Vector3 from = turret != null ? turret.Pitch.position : vehicle.transform.position;
+            GatherLockCandidates();
+            float aim = locked != null ? Heading(locked.worldCenterOfMass - from) : aimHeading;
+            Rigidbody best = null;
+            float bestScore = float.MaxValue;
+            for (int i = 0; i < lockCandidates.Count; i++)
+            {
+                var rb = lockCandidates[i];
+                if (dir != 0 && rb == locked) continue;
+                Vector3 to = rb.worldCenterOfMass - from;
+                float d = to.magnitude;
+                if (d < 2f || d > profile.RangeMetres) continue;
+                float score;
+                if (dir == 0) score = d - (lockHostile[i] ? HostileLockBonusMetres : 0f);
+                else
+                {
+                    score = Mathf.Repeat(Mathf.DeltaAngle(aim, Heading(to)) * dir, 360f);   // how far round, the way it cycles
+                    if (score < 1f) score += 360f;   // one straight along the aim comes last
+                }
+                if (score >= bestScore) continue;
+                if (!Cast(from, to, profile.RangeMetres, out var hit) || hit.rigidbody != rb) continue;   // out of sight
+                bestScore = score;
+                best = rb;
+            }
+            return best;
+        }
+
+        /// <summary>C3: the nearest-target lock takes a hostile as if it were this much nearer, m.</summary>
+        const float HostileLockBonusMetres = 40f;
+
+        void GatherLockCandidates()
+        {
+            lockCandidates.Clear();
+            lockHostile.Clear();
+            if (traffic != null)
+            {
+                var cars = traffic.Cars;
+                for (int i = 0; i < cars.Count; i++)
+                {
+                    var c = cars[i];
+                    if (c != null && c.enabled && !c.Wrecked && c.gameObject.activeInHierarchy && c.TryGetComponent<Rigidbody>(out var rb)) { lockCandidates.Add(rb); lockHostile.Add(false); }
+                }
+            }
+            AddLockCars(rivals, false);
+            AddLockCars(ExtraTargets, true);
+        }
+
+        void AddLockCars(IReadOnlyList<VehicleController> list, bool hostile)
+        {
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var r = list[i];
+                if (r == null || r == vehicle || !r.enabled || !r.gameObject.activeInHierarchy || r.Body == null) continue;
+                if (r.TryGetComponent<VehicleHealth>(out var h) && h.Condition == VehicleHealth.State.Destroyed) continue;
+                lockCandidates.Add(r.Body);
+                lockHostile.Add(hostile);
+            }
+        }
+
+        /// <summary>C3: a held lock is kept while its car is whole, active and within range (10 % slack).</summary>
+        bool Lockable(Rigidbody rb)
+        {
+            if (rb == null || !rb.gameObject.activeInHierarchy) return false;
+            if (rb.TryGetComponent<VehicleHealth>(out var h) && h.Condition == VehicleHealth.State.Destroyed) return false;
+            if (rb.TryGetComponent<TrafficCar>(out var tc) && (tc.Wrecked || !tc.enabled)) return false;
+            return (rb.worldCenterOfMass - vehicle.transform.position).sqrMagnitude < profile.RangeMetres * profile.RangeMetres * 1.21f;
+        }
+
+        /// <summary>C3: a barrel at this yaw and pitch (relative to the car, deployed) would pass through, or fire into, the car's own body
+        /// within <see cref="HullCheckMetres"/>.</summary>
+        public bool HullBlocks(float yawDeg, float pitchDeg)
+        {
+            var turret = form != null ? form.Turret : null;
+            if (turret == null || ownColliders == null) return false;
+            for (int b = 0; b < 2; b++)
+            {
+                var ray = turret.BarrelRay(yawDeg, pitchDeg, b);
+                for (int i = 0; i < ownColliders.Length; i++)
+                {
+                    var c = ownColliders[i];
+                    if (c != null && c.enabled && !c.isTrigger && c.Raycast(ray, out _, HullCheckMetres)) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>C3: the lowest pitch at or above <paramref name="want"/> (2 degree steps, up to the elevation limit) at which no barrel
+        /// meets the hull; the limit itself when even that is blocked (Tick then holds the trigger).</summary>
+        float ClearPitch(float yawDeg, float want)
+        {
+            if (!HullBlocks(yawDeg, want)) return want;
+            for (float p = want - 2f; p >= -profile.MaxElevationDeg; p -= 2f)
+                if (!HullBlocks(yawDeg, p)) return p;
+            return -profile.MaxElevationDeg;
+        }
+
+        /// <summary>C3: how far along a barrel the hull check looks, m (the whole car is within it).</summary>
+        const float HullCheckMetres = 8f;
+
+        /// <summary>C3: where the barrels point now: the first thing along them within range, else the end of the range (the HUD's reticle).</summary>
+        public bool TryGetAimPoint(out Vector3 point)
+        {
+            point = default;
+            var turret = form != null ? form.Turret : null;
+            if (turret == null || !turret.gameObject.activeInHierarchy) return false;
+            Vector3 from = turret.Pitch.position, dir = turret.Muzzle.forward;
+            point = Cast(from, dir, profile.RangeMetres, out var hit) ? hit.point : from + dir * profile.RangeMetres;
+            return true;
         }
 
         void Fire()

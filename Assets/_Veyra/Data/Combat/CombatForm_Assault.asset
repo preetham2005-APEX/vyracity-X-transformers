@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: CombatForm_Assault
   m_EditorClassIdentifier: VeyraCity.Gameplay::VeyraCity.Gameplay.CombatFormProfile
   FormName: Assault
-  TuningVersion: 4
+  TuningVersion: 5
   DeploySeconds: 0.9
   RetractSeconds: 0.7
   RideHeightOffset: -0.04
@@ -31,7 +31,7 @@ MonoBehaviour:
   WalkerAimConeDeg: 8
   WalkerAimRange: 60
   SlewDegPerSec: 220
-  MaxYawDeg: 35
+  MaxYawDeg: 180
   MaxElevationDeg: 14
   MaxDepressionDeg: 10
   RestDepressionDeg: 1.5
