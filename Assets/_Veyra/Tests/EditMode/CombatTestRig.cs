@@ -17,12 +17,16 @@ namespace VeyraCity.Tests
     /// <summary>A scripted trigger for the combat tests (stands in for <c>PlayerDriverInput</c>).</summary>
     internal sealed class FakeTrigger : ICombatIntentSource
     {
-        public bool Fire, Toggle;
+        public bool Fire, Toggle, Lock;
+        public Vector2 AimDelta;   // C3: turned once (cleared when read), like Toggle, Lock and Cycle
+        public int Cycle;
 
         public CombatIntent ReadCombatIntent()
         {
-            var i = new CombatIntent { ToggleTransform = Toggle, Fire = Fire };
-            Toggle = false;
+            var i = new CombatIntent { ToggleTransform = Toggle, Fire = Fire, AimDelta = AimDelta, LockNearest = Lock, CycleTarget = Cycle };
+            Toggle = Lock = false;
+            AimDelta = default;
+            Cycle = 0;
             return i;
         }
     }

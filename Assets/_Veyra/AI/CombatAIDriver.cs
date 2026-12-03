@@ -63,6 +63,11 @@ namespace VeyraCity.AI
         public Func<float> Health01, Energy01;
         public Func<bool> Armed;
         public CombatAITuning Tuning = new CombatAITuning();
+        /// <summary>T6 follow-up (BUG-257): the city's traffic (<c>TrafficSystem.Cars</c>), set by the encounter director: it slows for a
+        /// car crossing its path. Null: no traffic to read.</summary>
+        public IReadOnlyList<TrafficCar> Traffic { get; set; }   // a property: a MonoBehaviour field of this type trips UAC1009
+        /// <summary>T6 follow-up (BUG-257): this step it held back for a car crossing its path.</summary>
+        public bool YieldingToCrossing { get; private set; }
 
         /// <summary>Aim error for its weapon, degrees, from <see cref="Skill"/>.</summary>
         public float AimErrorDeg => Mathf.Lerp(Tuning.AimErrorLow, Tuning.AimErrorHigh, Skill);
@@ -151,6 +156,7 @@ namespace VeyraCity.AI
                 intent.Steer = recoverSteer;
                 thr = 0f; brk = 1f; steer = recoverSteer;
                 Firing = false;
+                YieldingToCrossing = false;
                 if (recoverLeft <= 0f) State = Mode.Approach;
                 return intent;
             }
@@ -205,6 +211,9 @@ namespace VeyraCity.AI
 
             // traffic and obstacles ahead: slow to their speed and steer to the freer side, or overtake a slower car when the next lane is clear
             float bias = Avoid(pos, v, ref want);
+            float cross = Crossing(pos, v);   // T6 follow-up (BUG-257): a car crossing its path ahead, at a junction
+            YieldingToCrossing = cross < want;
+            want = Mathf.Min(want, cross);
             if (overtakeLeft > 0f) { overtakeLeft -= dt; aim += left * Tuning.LaneShift; }
 
             // pure pursuit with yaw damping
@@ -377,6 +386,47 @@ namespace VeyraCity.AI
             var t = Vehicle.transform;
             return !Cast(pos + t.up * 0.9f + t.forward * 1.5f - t.right * Tuning.LaneShift, t.forward, range, out _, out _);
         }
+
+        /// <summary>T6 follow-up (BUG-257): the lowest <see cref="CrossingLimit"/> over the traffic.</summary>
+        float Crossing(Vector3 pos, float v)
+        {
+            float limit = float.MaxValue;
+            if (Traffic == null) return limit;
+            var fwd = Vehicle.transform.forward;
+            for (int i = 0; i < Traffic.Count; i++)
+            {
+                var tc = Traffic[i];
+                if (tc != null) limit = Mathf.Min(limit, CrossingLimit(pos, fwd, v, tc.Crashed ? tc.transform.position : tc.Pos, tc.Forward, tc.Speed));
+            }
+            return limit;
+        }
+
+        /// <summary>T6 follow-up (BUG-257): crossing traffic. Each car is taken at its current speed and heading. If it and this car would
+        /// come within CrossGap of each other inside CrossHorizon seconds, the result is the speed that still stops CrossMargin short of
+        /// where that happens. MaxValue for a car heading within 30 degrees of this car's line (its own lane or the next, which Avoid
+        /// handles), for one behind it or far away, and for one that passes clear: so it still runs an empty red light.</summary>
+        public static float CrossingLimit(Vector3 pos, Vector3 fwd, float v, Vector3 otherPos, Vector3 otherFwd, float otherSpeed)
+        {
+            Vector3 r = otherPos - pos;
+            r.y = 0f;
+            fwd.y = 0f;
+            if (r.sqrMagnitude > CrossRange * CrossRange || Vector3.Dot(r, fwd) < 0f) return float.MaxValue;   // far away or behind: most cars, before any square root
+            otherFwd.y = 0f;
+            if (fwd.sqrMagnitude < 1e-4f || otherFwd.sqrMagnitude < 1e-4f) return float.MaxValue;
+            fwd.Normalize();
+            otherFwd.Normalize();
+            if (Mathf.Abs(Vector3.Dot(otherFwd, fwd)) > 0.87f) return float.MaxValue;
+            Vector3 w = otherFwd * otherSpeed - fwd * v;   // its velocity relative to this car
+            float w2 = w.sqrMagnitude;
+            if (w2 < 0.25f) return float.MaxValue;
+            float t = -Vector3.Dot(r, w) / w2;   // when they are closest
+            if (t <= 0f || t > CrossHorizon || (r + w * t).sqrMagnitude > CrossGap * CrossGap) return float.MaxValue;
+            return Mathf.Sqrt(2f * ObstacleDecel * Mathf.Max(0f, v * t - CrossMargin));
+        }
+
+        /// <summary>T6 follow-up (BUG-257): crossing traffic is read this far (m) and this far ahead (s). A meeting is the two cars' centres
+        /// within CrossGap m, and it stops CrossMargin m short of it.</summary>
+        const float CrossRange = 150f, CrossHorizon = 4f, CrossGap = 4.5f, CrossMargin = 6f;
 
         bool Cast(Vector3 from, Vector3 dir, float range, out float dist, out Rigidbody other)
         {

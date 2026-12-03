@@ -1,3 +1,5 @@
+using UnityEngine;
+
 namespace VeyraCity.Core
 {
     /// <summary>
@@ -11,6 +13,13 @@ namespace VeyraCity.Core
         public bool ToggleTransform;
         /// <summary>Held: fire the weapon (only has an effect in the assault form).</summary>
         public bool Fire;
+        /// <summary>C3: how far to turn the turret's aim this frame, degrees: x to the right, y up (the mouse, already scaled; a stick's
+        /// rate times the frame time). Zero: no aim input this frame. Read by the combat system, not cleared by it.</summary>
+        public Vector2 AimDelta;
+        /// <summary>C3: one-shot: lock the nearest target in any direction, or release the lock (the keyboard's way to aim).</summary>
+        public bool LockNearest;
+        /// <summary>C3: one-shot: lock the next target clockwise (+1) or anticlockwise (-1) round the car from the aim.</summary>
+        public int CycleTarget;
     }
 
     /// <summary>

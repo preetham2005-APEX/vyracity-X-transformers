@@ -11,7 +11,7 @@ namespace VeyraCity.Gameplay
     public sealed class CombatFormProfile : ScriptableObject
     {
         public string FormName = "Assault";
-        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 4;
+        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 5;
 
         [Header("Transformation")]
         [Tooltip("Seconds from the normal to the assault form, and back")] public float DeploySeconds = 0.9f, RetractSeconds = 0.7f;
@@ -28,13 +28,13 @@ namespace VeyraCity.Gameplay
         [Tooltip("Shots per second while the trigger is held")] public float ShotsPerSecond = 8f;
         [Tooltip("Hitscan range, m")] public float RangeMetres = 160f;
         [Tooltip("Dent strength on cars that take damage, 0..1")] [Range(0f, 1f)] public float DamageStrength = 0.35f;
-        [Tooltip("Auto-aim: the target nearest the centre inside this cone (from the car's nose) is tracked, degrees")] public float AutoAimConeDeg = 12f;
+        [Tooltip("Auto-aim: the target nearest the centre inside this cone round the aim (C3: the turret's free aim, not the car's nose) is tracked, degrees")] public float AutoAimConeDeg = 12f;
         [Tooltip("Auto-aim target scans per second")] public float AutoAimHz = 10f;
         [Tooltip("CB 4.2: while the trigger is held and no vehicle is in reach, a walker inside this narrower cone (degrees) " +
                  "and range (m) is tracked; shots meet the road ~58 m out anyway")]
         public float WalkerAimConeDeg = 8f, WalkerAimRange = 60f;
-        [Tooltip("Turret slew rate, degrees per second")] public float SlewDegPerSec = 220f;
-        [Tooltip("Turret yaw limit either side, and how far the barrels raise and lower, degrees")] public float MaxYawDeg = 35f, MaxElevationDeg = 14f, MaxDepressionDeg = 10f;
+        [Tooltip("C3: turret traverse (yaw) and elevation rate, degrees per second")] public float SlewDegPerSec = 220f;
+        [Tooltip("Turret yaw limit either side (C3: 180 = all the way round), and how far the barrels raise and lower, degrees")] public float MaxYawDeg = 180f, MaxElevationDeg = 14f, MaxDepressionDeg = 10f;
         [Tooltip("Barrel dip with no target, degrees down. The muzzle is ~1.45 m up on the stock Kite, so a level shot skims " +
                  "over sedan roofs; 1.5 meets a car or a person in the first ~40 m and lands on the road ~58 m out " +
                  "(measured by Veyra/Combat/Test)")] public float RestDepressionDeg = 1.5f;

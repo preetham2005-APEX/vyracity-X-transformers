@@ -45,6 +45,7 @@ namespace VeyraCity.Gameplay
         public static void Install(GameFlow flow, string[] args)
         {
             if (TreeHitScenario.Install(flow, args)) return;   // W2: -veyraTreeHitTest (its own file)
+            if (TurretScenario.Install(flow, args)) return;   // C3: -veyraTurretTest (its own file)
             int raceStarts = 0;
             bool shunt = false, tour = false, rest = false, strict = false, picker = false;
             string dir = null;
@@ -132,7 +133,7 @@ namespace VeyraCity.Gameplay
         static float Ground(Vector3 p) => WorldData.GroundHeight(p + Vector3.up * 3f, p.y);
 
         /// <summary>The flattest 280 m of the Falcon Airfield runway: the test pad. Centre, direction.</summary>
-        static bool FindPad(out Vector3 centre, out Vector3 along, out RoadPath road, out float sCentre)
+        internal static bool FindPad(out Vector3 centre, out Vector3 along, out RoadPath road, out float sCentre)   // C3: TurretScenario uses it too
         {
             centre = Vector3.zero; along = Vector3.forward; road = null; sCentre = 0f;
             foreach (var r in WorldData.Roads) if (r.Data.id == "RWY") road = r;

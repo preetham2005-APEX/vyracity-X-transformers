@@ -17,6 +17,9 @@ namespace VeyraCity.Gameplay
     /// CAM-Q: a mode change blends over <see cref="BlendSeconds"/> instead of cutting; while the assault form is out
     /// (<see cref="Combat"/>) the chase modes frame higher and further back, looking further ahead, so the turret and its tracers
     /// stay in view; the bonnet eye is per car (<see cref="HoodEyeFor"/>), never inside the body.
+    /// C3: while the player aims the turret (<see cref="Aiming"/>) the chase modes orbit to look along the aim, behind and above the
+    /// turret with the car still in frame, and ease back behind the car when the aim goes back to the nose. The bonnet view stays
+    /// forward (the aim turns only the turret), look-back still looks back, and only static geometry pulls the camera in.
     /// </summary>
     [DefaultExecutionOrder(100)]
     [RequireComponent(typeof(Camera))]
@@ -34,6 +37,12 @@ namespace VeyraCity.Gameplay
         public const float BlendSeconds = 0.4f;
         /// <summary>CAM-Q combat framing: camera height and distance behind the car, look-at height and distance ahead, m.</summary>
         public const float CombatHeight = 2.4f, CombatDistance = 7f, CombatLookUp = 1.2f, CombatLookAhead = 10f;
+        /// <summary>C3: the player is aiming the turret: the chase modes look along <see cref="AimDirection"/>.</summary>
+        public bool Aiming;
+        /// <summary>C3: the turret's aim, flat, in world space (read while <see cref="Aiming"/>).</summary>
+        public Vector3 AimDirection = Vector3.forward;
+        /// <summary>C3: the camera turns to the aim over this long, and back behind the car over this long, s.</summary>
+        public const float AimInSeconds = 0.3f, AimOutSeconds = 0.8f;
         /// <summary>CAM-Q: the bonnet eye clears the car's own colliders by at least this much, m (the camera tour's check). T5: only for a
         /// model without a readable body mesh; otherwise the eye sits <see cref="HoodMeshClearance"/> over the visible body.</summary>
         public const float HoodClearance = 0.2f;
@@ -61,7 +70,7 @@ namespace VeyraCity.Gameplay
         MotionBlur blur;
         Volume nitroVolume;
         ParticleSystem streaks;
-        float combatK, blendT = 1f;
+        float combatK, blendT = 1f, aimK;
         Vector3 blendFromLocal, hoodEye = new Vector3(0f, 1.12f, 0.35f);   // CAM-Q: the blend's start pose is kept in the car's space
         Quaternion blendFromRot = Quaternion.identity;
         static readonly RaycastHit[] hoodHits = new RaycastHit[16];
@@ -72,6 +81,8 @@ namespace VeyraCity.Gameplay
         public Vector3 HoodEye => hoodEye;
         /// <summary>CAM-Q: 0..1, how far the combat framing is blended in.</summary>
         public float CombatBlend => combatK;
+        /// <summary>C3: 0..1, how far the chase camera has turned to the turret's aim.</summary>
+        public float AimBlend => aimK;
         /// <summary>Adds camera trauma 0..1 (shake grows with its square and decays over about a second).</summary>
         public void AddTrauma(float amount) => trauma = Mathf.Clamp01(trauma + amount);
 
@@ -267,6 +278,8 @@ namespace VeyraCity.Gameplay
             driftK = Mathf.Lerp(driftK, st.DriftBlend, 1f - Mathf.Exp(-4f * dt));
             GatherTrauma(st, speed, dt);
             combatK = Mathf.MoveTowards(combatK, Combat ? 1f : 0f, dt / BlendSeconds);
+            bool aiming = Aiming && Combat;
+            aimK = Mathf.MoveTowards(aimK, aiming ? 1f : 0f, dt / (aiming ? AimInSeconds : AimOutSeconds));
 
             if (CurrentMode == Mode.Bonnet)
             {
@@ -286,6 +299,17 @@ namespace VeyraCity.Gameplay
                 // Frame the direction of travel (more so in a drift) so the slide angle is visible.
                 float follow = Mathf.Lerp(0.45f, 0.7f, driftK) * Mathf.Clamp01((speed - 3f) / 15f);
                 dir = Vector3.Slerp(fwdFlat, velFlat.normalized, follow);
+            }
+            float aimSmooth = aimK * aimK * (3f - 2f * aimK);
+            if (aimSmooth > 0f && !LookBack)
+            {
+                // C3: orbit to look along the turret's aim, the short way round (the combat framing keeps the car in frame)
+                Vector3 aimFlat = Vector3.ProjectOnPlane(AimDirection, Vector3.up);
+                if (aimFlat.sqrMagnitude > 1e-4f)
+                {
+                    float h = Mathf.LerpAngle(Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg, Mathf.Atan2(aimFlat.x, aimFlat.z) * Mathf.Rad2Deg, aimSmooth);
+                    dir = Quaternion.Euler(0f, h, 0f) * Vector3.forward;
+                }
             }
             if (LookBack) dir = -dir;
 
@@ -311,7 +335,7 @@ namespace VeyraCity.Gameplay
                 smoothedOffset = -dir * distance + Vector3.up * height;
                 snapped = true;
             }
-            smoothedDir = Vector3.Slerp(smoothedDir, dir, 1f - Mathf.Exp(-5f * dt)).normalized;
+            smoothedDir = Vector3.Slerp(smoothedDir, dir, 1f - Mathf.Exp(-Mathf.Lerp(5f, 12f, aimSmooth) * dt)).normalized;   // C3: it keeps up with the aim
             Vector3 desiredOffset = -smoothedDir * distance + Vector3.up * height;
             smoothedOffset = Vector3.Lerp(smoothedOffset, desiredOffset, 1f - Mathf.Exp(-10f * dt));
 

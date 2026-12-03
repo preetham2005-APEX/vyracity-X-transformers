@@ -130,6 +130,42 @@ namespace VeyraCity.Input
           ""processors"": """",
           ""interactions"": """",
           ""initialStateCheck"": false
+        },
+        {
+          ""name"": ""Aim"",
+          ""type"": ""Value"",
+          ""id"": ""4e5b83d7-06a3-5e18-9b63-ab1b7c3f7116"",
+          ""expectedControlType"": ""Vector2"",
+          ""processors"": """",
+          ""interactions"": """",
+          ""initialStateCheck"": true
+        },
+        {
+          ""name"": ""LockTarget"",
+          ""type"": ""Button"",
+          ""id"": ""1d3181b3-de90-57ef-b5a3-a8c8af568917"",
+          ""expectedControlType"": """",
+          ""processors"": """",
+          ""interactions"": """",
+          ""initialStateCheck"": false
+        },
+        {
+          ""name"": ""PrevTarget"",
+          ""type"": ""Button"",
+          ""id"": ""66ffb2f6-da79-587a-a807-d2cae852c31c"",
+          ""expectedControlType"": """",
+          ""processors"": """",
+          ""interactions"": """",
+          ""initialStateCheck"": false
+        },
+        {
+          ""name"": ""NextTarget"",
+          ""type"": ""Button"",
+          ""id"": ""896fad09-2099-510d-8e89-b16520914cdb"",
+          ""expectedControlType"": """",
+          ""processors"": """",
+          ""interactions"": """",
+          ""initialStateCheck"": false
         }
       ],
       ""bindings"": [
@@ -504,6 +540,94 @@ namespace VeyraCity.Input
           ""processors"": """",
           ""groups"": ""Gamepad"",
           ""action"": ""FireWeapon"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""85ebcd36-b407-501a-b9fc-37bd381e5e7b"",
+          ""path"": ""<Mouse>/delta"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Keyboard"",
+          ""action"": ""Aim"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""3a4fe4d1-07a5-536b-b618-deecd7997a5a"",
+          ""path"": ""<Gamepad>/rightStick"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Gamepad"",
+          ""action"": ""Aim"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""a599f7ba-c938-526a-8e51-aadb755a79b6"",
+          ""path"": ""<Keyboard>/t"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Keyboard"",
+          ""action"": ""LockTarget"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""27e896e1-00dd-50b0-878e-f21eaf00ff3d"",
+          ""path"": ""<Gamepad>/leftStickPress"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Gamepad"",
+          ""action"": ""LockTarget"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""1e56d1bd-fc95-5569-a6a1-e10352d11053"",
+          ""path"": ""<Keyboard>/z"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Keyboard"",
+          ""action"": ""PrevTarget"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""982ac2e9-afd3-584e-8f17-93976d927827"",
+          ""path"": ""<Gamepad>/dpad/left"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Gamepad"",
+          ""action"": ""PrevTarget"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""ba9b6895-0393-5897-8795-ac8ab3543ecf"",
+          ""path"": ""<Keyboard>/b"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Keyboard"",
+          ""action"": ""NextTarget"",
+          ""isComposite"": false,
+          ""isPartOfComposite"": false
+        },
+        {
+          ""name"": """",
+          ""id"": ""12ea3c3e-70ae-5515-9f2c-abb0fb0b0b6b"",
+          ""path"": ""<Gamepad>/dpad/right"",
+          ""interactions"": """",
+          ""processors"": """",
+          ""groups"": ""Gamepad"",
+          ""action"": ""NextTarget"",
           ""isComposite"": false,
           ""isPartOfComposite"": false
         }

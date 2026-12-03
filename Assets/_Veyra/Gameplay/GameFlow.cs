@@ -150,7 +150,7 @@ namespace VeyraCity.Gameplay
             foreach (var arg in a)
             {
                 // Automated verification runs must keep ticking without focus and keep the window size they were given.
-                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg.StartsWith("-veyraCombatTest") || arg.StartsWith("-veyraCombatArena") || arg == "-veyraRaceStartTest" || arg == "-veyraShuntTest" || arg == "-veyraCameraTour" || arg == "-veyraTrafficRestTest" || arg == "-veyraCarPickerTest" || arg == "-autotest") { automated = true; Application.runInBackground = true; }
+                if (arg.StartsWith("-veyraTour") || arg.StartsWith("-veyraDemo") || arg.StartsWith("-veyraAutoQuit") || arg.StartsWith("-veyraShots") || arg.StartsWith("-veyraCarShots") || arg.StartsWith("-veyraIterShots") || arg.StartsWith("-veyraReviewShots") || arg.StartsWith("-veyraCombatTest") || arg.StartsWith("-veyraCombatArena") || arg == "-veyraRaceStartTest" || arg == "-veyraShuntTest" || arg == "-veyraCameraTour" || arg == "-veyraTrafficRestTest" || arg == "-veyraCarPickerTest" || arg == "-veyraTurretTest" || arg == "-autotest") { automated = true; Application.runInBackground = true; }
                 if (arg.StartsWith("-screen-")) keepDisplay = true;
             }
             cam = chaseCamera != null ? chaseCamera.GetComponent<Camera>() : Camera.main;
@@ -1423,6 +1423,7 @@ namespace VeyraCity.Gameplay
             hud.Energy01 = () => playerCombat != null ? playerCombat.Energy01 : 0f;
             hud.WeaponState = WeaponHudState;
             hud.Lock = WeaponLock;
+            hud.Aim = WeaponAim;   // C3: the reticle at the aim point, the turret tick round the speedometer
             playerCombat.Landed += kind => { if (kind != ImpactKind.Static && hud != null) hud.HitMarker(kind == ImpactKind.Wreck); };
             playerHealth.Damaged += OnPlayerDamaged;
             if (activities != null) { activities.Player = player; activities.Hud = hud; activities.Save = () => save; activities.Persist = () => { if (string.IsNullOrEmpty(iterShotDir)) SaveSystem.Save(save); }; }   // captures never write the profile
@@ -1460,6 +1461,19 @@ namespace VeyraCity.Gameplay
 
         (bool has, Vector3 point, bool inCone) WeaponLock() =>
             playerCombat != null && playerCombat.TryGetLock(out var p, out bool inCone) ? (true, p, inCone) : (false, default(Vector3), false);
+
+        /// <summary>C3 (the user: the mouse aims the turret): in free roam the cursor is locked and hidden while driving, and free again in a menu,
+        /// the map, the pause screen, the garage and races. Automated runs leave it alone.</summary>
+        void UpdateCursor()
+        {
+            bool driving = !automated && Current == State.FreeRoam && !paused && (menu == null || !menu.IsOpen) && (worldMap == null || !worldMap.IsOpen);
+            var mode = driving ? CursorLockMode.Locked : CursorLockMode.None;
+            if (Cursor.lockState != mode) Cursor.lockState = mode;
+            if (Cursor.visible == driving) Cursor.visible = !driving;
+        }
+
+        (bool has, Vector3 point, float turretYaw) WeaponAim() =>
+            playerCombat != null && playerCombat.TryGetAimPoint(out var p) ? (true, p, playerCombat.TurretYaw) : (false, default(Vector3), 0f);
 
         /// <summary>CB19-Q: the player's car took damage at <paramref name="at"/>: the HUD arc on that side (seen from the camera) flashes.</summary>
         void OnPlayerDamaged(VehicleHealth h, float amount, Vector3 at)
@@ -1746,8 +1760,11 @@ namespace VeyraCity.Gameplay
                 bool look = input != null && input.LookBackHeld && !paused && (Current == State.FreeRoam || Current == State.Race);
                 if (look != lookBackHeld) { lookBackHeld = look; chaseCamera.LookBack = look; }
                 chaseCamera.Combat = playerForm != null && playerForm.State != VehicleTransformation.Form.Normal;   // combat framing while the turret is out
+                chaseCamera.Aiming = playerCombat != null && playerCombat.Aiming;   // C3: the chase camera looks along the turret's aim
+                if (chaseCamera.Aiming) chaseCamera.AimDirection = playerCombat.AimDirection;
             }
             UpdateWorldMapInput();
+            UpdateCursor();
             float dt = Time.unscaledDeltaTime;
             // P4: R held for ResetHoldSeconds resets the car; while it is stuck the HUD says so
             if (input != null)
@@ -2524,8 +2541,8 @@ namespace VeyraCity.Gameplay
 
         void ShowControls(Action back)
         {
-            string txt = "<b>KEYBOARD</b>\nW / Up  throttle      S / Down  brake (hold to reverse)\nA D / Left Right  steer      Space  handbrake\nLeft Shift  nitro (tap again in the green window for Clean Boost; double-tap when full for Overdrive)\nE / Q  shift (manual)      V  camera      C  look back      R  reset\nEnter  start event      Esc  pause\nX  assault form on / off      F / left mouse  fire (hold)\n\n" +
-                         "<b>GAMEPAD</b>\nRT throttle   LT brake   Left stick steer   A handbrake   B nitro\nRB/LB shift   Y camera   R3 look back   View reset   D-pad Up start event   Menu pause\nD-pad Down assault form on / off   X fire (hold)";
+            string txt = "<b>KEYBOARD</b>\nW / Up  throttle      S / Down  brake (hold to reverse)\nA D / Left Right  steer      Space  handbrake\nLeft Shift  nitro (tap again in the green window for Clean Boost; double-tap when full for Overdrive)\nE / Q  shift (manual)      V  camera      C  look back      R  reset\nEnter  start event      Esc  pause\nX  assault form on / off      F / left mouse  fire (hold)\nMouse  aim the turret (all the way round)      T  lock the nearest target      Z / B  previous / next target\n\n" +
+                         "<b>GAMEPAD</b>\nRT throttle   LT brake   Left stick steer   A handbrake   B nitro\nRB/LB shift   Y camera   R3 look back   View reset   D-pad Up start event   Menu pause\nD-pad Down assault form on / off   X fire (hold)\nRight stick aim the turret   D-pad Left / Right previous / next target";
             menu.Show("CONTROLS", "", new List<MenuEntry> { new MenuEntry("Back", back) }, txt, back);
         }
 
