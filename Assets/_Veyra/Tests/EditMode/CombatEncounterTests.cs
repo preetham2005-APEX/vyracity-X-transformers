@@ -42,8 +42,10 @@ namespace VeyraCity.Tests
             Assert.AreEqual(d.WeaponHitDamage, VehicleHealth.WeaponDamage(d, VehicleHealth.Kind.Parked, false));
             Assert.AreEqual(d.PlayerWeaponHitDamage, VehicleHealth.WeaponDamage(d, VehicleHealth.Kind.Car, true), "the player");
             Assert.AreEqual(d.CarWeaponHitDamage, VehicleHealth.WeaponDamage(d, VehicleHealth.Kind.Car, false), "a hostile or a rival");
-            // the player holds the trigger on one hostile and 75 % of the shots land: 6-10 s (the brief)
-            float kill = FireUntil(form, d.CarHealth / d.CarWeaponHitDamage, 0.75f, 0f, 0f);
+            // the player holds the trigger on one hostile and 90 % of the shots land (C3: the lock key lands nearly all): 6-10 s (the brief)
+            float kill = FireUntil(form, d.CarHealth / d.CarWeaponHitDamage, 0.9f, 0f, 0f);
+            // C3: even with every shot landing, one full cell (~25 shots) does not kill a hostile
+            float allHit = FireUntil(form, d.CarHealth / d.CarWeaponHitDamage, 1f, 0f, 0f);
             // one hostile at skill 0.55 fires in bursts (stop under 10 % of the cell, start over 76 %) and half its shots land: 15-25 s
             var hostile = Object.Instantiate(form);
             // T6 follow-up: the shipped encounter asset (it overrides the code defaults), as the game plays it
@@ -53,8 +55,9 @@ namespace VeyraCity.Tests
             var t = enc.Driver;
             float survive = FireUntil(hostile, d.CarHealth / d.PlayerWeaponHitDamage, 0.5f, t.BurstStop, Mathf.Lerp(t.BurstStartLow, t.BurstStartHigh, 0.55f));
             Object.DestroyImmediate(hostile);
-            Debug.Log($"[T6] balance: the player destroys a hostile in {kill:0.0} s of fire at 75 % hits; the player survives {survive:0.0} s of one hostile's fire at 50 %");
+            Debug.Log($"[T6] balance: the player destroys a hostile in {kill:0.0} s of fire at 90 % hits ({allHit:0.0} s with every hit); the player survives {survive:0.0} s of one hostile's fire at 50 %");
             Assert.That(kill, Is.InRange(6f, 10f), "player vs one hostile: 6-10 s of accurate fire");
+            Assert.That(allHit, Is.GreaterThanOrEqualTo(6f), "a full cell never kills a hostile, even with every shot landing");
             Assert.That(survive, Is.InRange(15f, 25f), "the player survives 15-25 s of one hostile's focused fire");
         }
 

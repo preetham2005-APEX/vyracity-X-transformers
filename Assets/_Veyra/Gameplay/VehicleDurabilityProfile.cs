@@ -10,7 +10,7 @@ namespace VeyraCity.Gameplay
     [CreateAssetMenu(menuName = "Veyra/Vehicle Durability Profile", fileName = "VehicleDurability")]
     public sealed class VehicleDurabilityProfile : ScriptableObject
     {
-        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 3;
+        [Tooltip("Bump when tuning changes; recorded in telemetry")] public int TuningVersion = 4;
 
         [Header("Health")]
         [Tooltip("Health of a drivable car (player, rivals), of a traffic car and of a parked car")]
@@ -21,9 +21,10 @@ namespace VeyraCity.Gameplay
 
         [Header("Damage")]
         [Tooltip("Damage per weapon hit on a traffic or parked car (4 hits take a traffic car's 100)")] public float WeaponHitDamage = 25f;
-        // T6 (v3): drivable cars fight each other for seconds, not a quarter of a second: the cell pays for ~25 shots, then ~1.3 a second
-        [Tooltip("T6: damage per weapon hit on another drivable car (a hostile, a race rival): ~22 hits, 6-10 s of accurate fire")]
-        public float CarWeaponHitDamage = 4.5f;
+        // T6 (v3): drivable cars fight each other for seconds, not a quarter of a second: the cell pays for ~25 shots, then ~1.3 a second.
+        // C3 (v4): the lock key lands nearly every shot, so 4.5 (~22 hits) killed from one full cell in ~3 s; 3.5 needs ~29, past the cell
+        [Tooltip("C3: damage per weapon hit on another drivable car (a hostile, a race rival): ~29 hits, 6-10 s of accurate fire (90 % hits)")]
+        public float CarWeaponHitDamage = 3.5f;
         [Tooltip("T6: damage per weapon hit on the player's car: one hostile's focused fire takes 15-25 s")]
         public float PlayerWeaponHitDamage = 3f;
         // T5 (v2): v1 took 6 per m/s above 4 m/s, so ordinary bumps and wall touches at city speed cost a human 10-20 % each. A 50 km/h
