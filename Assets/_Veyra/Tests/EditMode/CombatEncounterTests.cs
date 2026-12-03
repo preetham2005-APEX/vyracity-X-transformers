@@ -165,6 +165,22 @@ namespace VeyraCity.Tests
             }
         }
 
+        [Test]
+        public void Hostile_SlowsForACarCrossingItsPath_NotForOneInItsLaneOrTheNext()
+        {
+            // T6 follow-up (BUG-257): a hostile at 25 m/s with a junction 40 m ahead
+            Vector3 me = Vector3.zero, fwd = Vector3.forward;
+            const float v = 25f;
+            float crossing = CombatAIDriver.CrossingLimit(me, fwd, v, new Vector3(15f, 0f, 40f), Vector3.left, 10f);
+            Assert.Less(crossing, v - 5f, "a car on the cross street, 15 m out at 10 m/s, would meet it in the junction: it slows");
+            Assert.Greater(crossing, 0f, "far enough out to roll on while it brakes");
+            Assert.AreEqual(float.MaxValue, CombatAIDriver.CrossingLimit(me, fwd, v, new Vector3(-5f, 0f, 40f), Vector3.left, 10f), "already across: no limit");
+            Assert.AreEqual(float.MaxValue, CombatAIDriver.CrossingLimit(me, fwd, v, new Vector3(60f, 0f, 40f), Vector3.left, 10f), "it gets there long after this car has gone: no limit");
+            Assert.AreEqual(float.MaxValue, CombatAIDriver.CrossingLimit(me, fwd, v, new Vector3(9f, 0f, 40f), Vector3.left, 0f), "waiting at its stop line: no limit (an empty red light is still run)");
+            Assert.AreEqual(float.MaxValue, CombatAIDriver.CrossingLimit(me, fwd, v, new Vector3(-3.4f, 0f, 30f), Vector3.back, 14f), "oncoming in the next lane: Avoid's, not a crossing");
+            Assert.AreEqual(0f, CombatAIDriver.CrossingLimit(me, fwd, 0f, new Vector3(12f, 0f, 3f), Vector3.left, 10f), 1e-4f, "stopped at the junction with a car about to cross in front: it waits");
+        }
+
         /// <summary>One physics step at 10 m/s, then one decision of the hostile.</summary>
         static void Decide(VehicleTestHarness h, CombatAIDriver ai)
         {
