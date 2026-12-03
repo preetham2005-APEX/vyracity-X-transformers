@@ -63,7 +63,8 @@ The mouse is hidden while you drive (it aims the turret). **Esc** pauses and bri
   - The frame rate during the fight stays around 60 or more.
 - **Known:**
   - A short stall when a hostile appears or when you respawn (BUG-198).
-  - The fights are too easy: a hostile dies in about 2 to 6 s of locked fire. A balance change (less damage per hit) waits for your yes.
+  - Balance (C3b, your yes): a hostile now takes about 29 hits, 6 to 9 s of locked fire, so one full energy cell no longer kills it.
+    Say whether the fights now feel right.
 
 ## 5. Tell me (1 min)
 

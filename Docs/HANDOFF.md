@@ -137,13 +137,20 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   scripted player aims with the lock key, so arena kills and shots are not comparable with T6b or T7. **Open for the user:** the player is
   too strong with the lock (a full cell kills a hostile in 2.9-3.8 s against the 6-10 s target); the combat lane proposes
   `VehicleDurability.CarWeaponHitDamage` 4.5 -> 3.5 (6.2 s with every hit, 8.5 s at 90 %), not applied. Integration regression `Logs/MERGE_C3/`.
+- **C3b merged** (2026-12-03, f943db304 = the combat lane's fd210eada; PROJECT_STATUS row "C3b"): the user's balance cut,
+  `VehicleDurability.CarWeaponHitDamage` 4.5 -> 3.5 (TuningVersion 4, asset and code default). A hostile or race rival now takes ~29 of the
+  player's hits (was ~22): 8.6 s of fire at 90 % hits, 6.3 s with every hit, so one full energy cell no longer kills (new EditMode check). The
+  arena's kill clock counts trigger time only (the cell recharges between locks), so a kill there can read under 6.3 s (5.0 s once). The
+  player's own survival is `PlayerWeaponHitDamage`, unchanged. Re-run: `Logs\C3b\run.ps1 -Stages editmode,build,arena -Out <dir>`.
+  Integration regression `Logs/MERGE_C3b/`: everything passes (arena 4 kills at 28 hits each, 0 exceptions). R_BRIDGES (Dev) had one
+  374.6 ms frame among 15 over 50 ms (27 at MERGE_C3), not attributed: the route runs log no frame profile (BUG-197 / BUG-198 work).
 
 ## Next
 - **LANES (the user's request, 2026-12-01):** two Claude Code sessions in parallel. This one ("veyra-world", `D:\VeyraCity`,
   `feature/vehicle-combat`) keeps the world cards and integrates; "veyra-combat" works in the worktree `D:\VeyraCity-combat`
   (`feature/combat-2b`) on T5 and T6. One heavy process (Unity, build, game) at a time across both: `Tools/heavy_slot.ps1`.
   Coordination: `D:\VeyraCoord\BOARD.md`. Then T4 (D5 rollout, then the rest) here; T7 after T5 and T6 are merged.
-- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each (W1, W2, W3 done; T6, C1 and T6b merged; BUG-258 hook in; T7 committed as a partial pass: BUG-197 / BUG-198 open; T6c + C3 merged as de915370c; next: the user's balance call on CarWeaponHitDamage, then BUG-197 / BUG-198): **W1** even less street life
+- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each (W1, W2, W3 done; T6, C1 and T6b merged; BUG-258 hook in; T7 committed as a partial pass: BUG-197 / BUG-198 open; T6c + C3 merged as de915370c; the balance cut C3b merged as f943db304; next: BUG-197 / BUG-198): **W1** even less street life
   (`StreetLifeProfile` v2: about 12 moving and 16 parked cars at Medium, own-road share about 15 %; R_STREETS before / after, each
   measure <= 55 %); **W2** about 40 % fewer trees by a seeded, re-runnable thinning rule (no bald patches), and every tree a car can
   reach with a static trunk capsule sized from its trunk (a 60 km/h hit stops the car, no launch); **W3** tunnels that look like
