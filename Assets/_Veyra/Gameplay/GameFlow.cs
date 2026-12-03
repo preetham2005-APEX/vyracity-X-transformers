@@ -79,6 +79,11 @@ namespace VeyraCity.Gameplay
 
         SaveData save;
         bool automated, keepDisplay;
+        /// <summary>T7: the quality levels behind Settings > Graphics quality (Low, Medium, High, Ultra). Each level's URP asset holds render
+        /// scale, shadows and anti-aliasing (STP, MSAA off); nothing writes into a URP asset at runtime (BUG-184).</summary>
+        public static readonly string[] QualityTiers = { "PC_Low", "PC_Medium", "PC_High", "PC_Ultra" };
+        string cliQuality;      // T7 / BUG-196: -quality <level> and -vsync <n> pin both for measured runs, whatever the save says
+        int cliVSync = -1;
         PlayerDriverInput input;
         HudController hud;
         RoadWear roadWear;
@@ -136,7 +141,12 @@ namespace VeyraCity.Gameplay
             Instance = this;
             VeyraMaterialLibrary.Activate(materials, this);
             var a = Environment.GetCommandLineArgs();
-            for (int i = 0; i + 1 < a.Length; i++) if (a[i] == "-veyraSaveDir") SaveSystem.OverrideFolder = a[i + 1];
+            for (int i = 0; i + 1 < a.Length; i++)
+            {
+                if (a[i] == "-veyraSaveDir") SaveSystem.OverrideFolder = a[i + 1];
+                else if (a[i] == "-quality") cliQuality = a[i + 1];
+                else if (a[i] == "-vsync" && int.TryParse(a[i + 1], out int v)) cliVSync = Mathf.Clamp(v, 0, 4);
+            }
             foreach (var arg in a)
             {
                 // Automated verification runs must keep ticking without focus and keep the window size they were given.
@@ -1292,8 +1302,6 @@ namespace VeyraCity.Gameplay
             VehicleAudio.MasterVolume = st.MasterVolume;
             VehicleAudio.EngineVolume = st.EngineVolume;
             AudioListener.volume = 1f;
-            QualitySettings.vSyncCount = st.VSync ? 1 : 0;
-            Application.targetFrameRate = st.FpsCap > 0 ? st.FpsCap : -1;
             if (keepDisplay || automated) { }
             else if (!Application.isEditor && st.ResolutionIndex >= 0)
             {
@@ -1302,19 +1310,14 @@ namespace VeyraCity.Gameplay
                     Screen.SetResolution(rs[st.ResolutionIndex].width, rs[st.ResolutionIndex].height, st.Fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed);
             }
             else if (!Application.isEditor) Screen.fullScreenMode = st.Fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
-            var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
-            float[] scale = { 0.75f, 0.9f, 1f, 1f };
-            float[] shadows = { 60f, 110f, 160f, 240f };
-            int[] msaa = { 1, 2, 4, 4 };
             float[] props = { 0.5f, 0.75f, 1f, 1.4f };
             float[] far = { 1800f, 2600f, 3500f, 5000f };
             int q = Mathf.Clamp(st.Quality, 0, 3);
-            if (urp != null)
-            {
-                urp.renderScale = scale[q];
-                urp.shadowDistance = shadows[q];
-                urp.msaaSampleCount = msaa[q];
-            }
+            // T7: the quality level, then vsync (a level change resets vSyncCount to the level's own value)
+            int level = Array.IndexOf(QualitySettings.names, cliQuality ?? QualityTiers[q]);
+            if (level >= 0 && level != QualitySettings.GetQualityLevel()) QualitySettings.SetQualityLevel(level, true);
+            QualitySettings.vSyncCount = cliVSync >= 0 ? cliVSync : st.VSync ? 1 : 0;
+            Application.targetFrameRate = cliVSync >= 0 || st.FpsCap <= 0 ? -1 : st.FpsCap;
             if (InstancedPropRenderer.Instance != null) InstancedPropRenderer.Instance.DistanceScale = props[q];
             if (cam != null) cam.farClipPlane = far[q];
             if (environment != null) environment.StreetLightCount = q <= 0 ? 12 : q == 1 ? 20 : 28;

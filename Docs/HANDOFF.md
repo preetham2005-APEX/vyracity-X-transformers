@@ -109,13 +109,29 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
 - **Background chains die at a power source change** (2026-12-02): every chain death today lines up with Kernel-Power event 105 (the
   charger unplugged or flickering: 13:11, 13:47, 15:54). A game process that is already running survives; the PowerShell chain around it
   does not. Keep the laptop on AC during chains (CLAUDE.md measures on AC anyway); check `Get-WinEvent` System / Kernel-Power after a death.
+- **T7 frame rate** (2026-12-03; PROJECT_STATUS row "T7"). Graphics quality (Settings) selects a quality level: Low / Medium / High /
+  Ultra = PC_Low / PC_Medium / PC_High / PC_Ultra (`GameFlow.QualityTiers`). Each level's URP asset holds render scale, shadows, STP and MSAA off;
+  `ApplySettings` never writes a URP asset (BUG-184). Prop distance, far clip and street-light count still follow the setting at runtime.
+  PC_Low is new (`Editor/QualityTiers.cs`, menu Veyra/Quality/Ensure PC_Low tier, idempotent: render scale 0.67, shadows 70 m, 1024 maps),
+  appended as the LAST level so no index moves (a Windows player lists PC_Medium, PC_High, PC_Ultra, PC_Low; the registry key
+  UnityGraphicsQuality 0 is still PC_Medium). `-quality <level>` and `-vsync <n>` pin both on any player run (BUG-196); without them a fresh
+  save runs Graphics quality High (PC_High) with vsync on. The player car's realtime reflection probe is off on PC_Low and PC_Medium
+  (`CarReflectionProbe.OffOnLevels`; the city box probes reflect instead; wet night roads stay dark, the near-car neon streak on a wet
+  road is lost on Medium). `-veyraFrameProfile [warm-up s]` (Core/FrameProfile) logs, at quit, every player-loop step's avg / p95, which
+  steps grow in the frames over 20 ms, and the biggest steps of each frame over 50 ms; QA screenshot frames are left out (Dev; a Release
+  player has the top-level steps only and no screenshot marker). `Logs\QA\run.ps1` (untracked) passes it on every player run and gained
+  `-Res WxH`, `-Build DevMono|Release`, `-Quality`, `-VSync`, `-NoProbes` and the stages `release` (Release IL2CPP), `review` (`-Shots`,
+  `-ReviewFilter`, `-ReviewTimes`) and `tiers`. Measuring on this laptop: heat moves the same build by 15-25 % (GPU avg 9.7 against 14.6 ms),
+  so cool down 2-4 min before measured runs and compare back-to-back pairs; each QA screenshot costs 120-300 ms (the tests skip those
+  frames). The W2 tree-hit PlayMode test no longer asserts damage at 30 km/h (dv 7.0-8.4 m/s sits on CrashDamageDv 7). Release IL2CPP
+  builds with Build Tools 2019 in about 9 min (5 warnings: the 4 existing plus IL2CPP's advice to use VS 2022).
 
 ## Next
 - **LANES (the user's request, 2026-12-01):** two Claude Code sessions in parallel. This one ("veyra-world", `D:\VeyraCity`,
   `feature/vehicle-combat`) keeps the world cards and integrates; "veyra-combat" works in the worktree `D:\VeyraCity-combat`
   (`feature/combat-2b`) on T5 and T6. One heavy process (Unity, build, game) at a time across both: `Tools/heavy_slot.ps1`.
   Coordination: `D:\VeyraCoord\BOARD.md`. Then T4 (D5 rollout, then the rest) here; T7 after T5 and T6 are merged.
-- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each (W1, W2, W3 done; T6, C1 and T6b merged; BUG-258 hook in; T7 next): **W1** even less street life
+- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each (W1, W2, W3 done; T6, C1 and T6b merged; BUG-258 hook in; T7 committed as a partial pass: BUG-197 / BUG-198 open; next: the combat lane's T6c + C3 merge with one full regression): **W1** even less street life
   (`StreetLifeProfile` v2: about 12 moving and 16 parked cars at Medium, own-road share about 15 %; R_STREETS before / after, each
   measure <= 55 %); **W2** about 40 % fewer trees by a seeded, re-runnable thinning rule (no bald patches), and every tree a car can
   reach with a static trunk capsule sized from its trunk (a 60 km/h hit stops the car, no launch); **W3** tunnels that look like

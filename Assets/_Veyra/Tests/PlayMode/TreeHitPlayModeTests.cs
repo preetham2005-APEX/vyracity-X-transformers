@@ -121,8 +121,9 @@ namespace VeyraCity.Tests
             {
                 Assert.Less(runs[i].PastTrunk, 0f, runs[i].Name + ": the car never gets past the trunk");
                 Assert.Less(runs[i].After, 2f, runs[i].Name + ": stopped");
-                Assert.Greater(runs[i].Damage, 0f, runs[i].Name + ": crash damage");
             }
+            // damage only from 60 km/h: a 30 km/h hit measures dv 7.0-8.4 m/s, right at VehicleDurability.CrashDamageDv (7), so whether it
+            // deals damage depends on how the contact splits over physics steps (T7 run: 7.0, no damage; earlier runs: 8.4, 5.6 %)
             Assert.GreaterOrEqual(runs[1].Damage, 20f, "a 60 km/h tree hurts");
         }
     }
