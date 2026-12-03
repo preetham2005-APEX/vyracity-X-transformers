@@ -117,7 +117,7 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   UnityGraphicsQuality 0 is still PC_Medium). `-quality <level>` and `-vsync <n>` pin both on any player run (BUG-196); without them a fresh
   save runs Graphics quality High (PC_High) with vsync on. The player car's realtime reflection probe is off on PC_Low and PC_Medium
   (`CarReflectionProbe.OffOnLevels`; the city box probes reflect instead; wet night roads stay dark, the near-car neon streak on a wet
-  road is lost on Medium). `-veyraFrameProfile [warm-up s]` (Core/FrameProfile) logs, at quit, every player-loop step's avg / p95, which
+  road is lost on Medium; the user chose to keep it off on Medium, 2026-12-03). `-veyraFrameProfile [warm-up s]` (Core/FrameProfile) logs, at quit, every player-loop step's avg / p95, which
   steps grow in the frames over 20 ms, and the biggest steps of each frame over 50 ms; QA screenshot frames are left out (Dev; a Release
   player has the top-level steps only and no screenshot marker). `Logs\QA\run.ps1` (untracked) passes it on every player run and gained
   `-Res WxH`, `-Build DevMono|Release`, `-Quality`, `-VSync`, `-NoProbes` and the stages `release` (Release IL2CPP), `review` (`-Shots`,
@@ -125,13 +125,25 @@ CB14 + S6, CB15) → S4 (combat visuals, camera, HUD) → S5 (road corridor audi
   so cool down 2-4 min before measured runs and compare back-to-back pairs; each QA screenshot costs 120-300 ms (the tests skip those
   frames). The W2 tree-hit PlayMode test no longer asserts damage at 30 km/h (dv 7.0-8.4 m/s sits on CrashDamageDv 7). Release IL2CPP
   builds with Build Tools 2019 in about 9 min (5 warnings: the 4 existing plus IL2CPP's advice to use VS 2022).
+- **T6c + C3 merged** (2026-12-03, de915370c = the combat lane's fc38527e1; PROJECT_STATUS rows "T6c" and "C3"). T6c: hostiles slow for
+  crossing traffic at junctions (`CombatAIDriver.CrossingLimit`: a crossing car that would come within 4.5 m inside 4 s caps the speed to
+  stop 6 m short; an empty red light is still run; BUG-257), and the director's half of BUG-258 (each hostile in `TrafficSystem.YieldTo` from
+  spawn to `Despawn`; a wreck stays listed until cleared). C3: a 360-degree roof turret with free aim. Controls: the mouse and the right
+  stick aim (the mouse never steers); T / L3 locks the nearest target in any direction (again to release), Z / B and D-pad left / right cycle
+  it; the cursor is locked and hidden while driving in free roam (`GameFlow.UpdateCursor`), back in menus, the map and pause. The aim
+  returns to the nose 1.5 s after the last aim input without a lock; auto-aim and lead work round the aim; AI never aims. The chase camera
+  orbits to the aim (combat form only; look-back wins, the bonnet view stays forward); the HUD reticle sits at the aim point with an amber
+  turret tick. QA: `-veyraTurretTest -veyraQaStrict -veyraQaDir <dir>` (`Logs\QA\run.ps1 -Stage turret`, exit 0 = pass). The arena's
+  scripted player aims with the lock key, so arena kills and shots are not comparable with T6b or T7. **Open for the user:** the player is
+  too strong with the lock (a full cell kills a hostile in 2.9-3.8 s against the 6-10 s target); the combat lane proposes
+  `VehicleDurability.CarWeaponHitDamage` 4.5 -> 3.5 (6.2 s with every hit, 8.5 s at 90 %), not applied. Integration regression `Logs/MERGE_C3/`.
 
 ## Next
 - **LANES (the user's request, 2026-12-01):** two Claude Code sessions in parallel. This one ("veyra-world", `D:\VeyraCity`,
   `feature/vehicle-combat`) keeps the world cards and integrates; "veyra-combat" works in the worktree `D:\VeyraCity-combat`
   (`feature/combat-2b`) on T5 and T6. One heavy process (Unity, build, game) at a time across both: `Tools/heavy_slot.ps1`.
   Coordination: `D:\VeyraCoord\BOARD.md`. Then T4 (D5 rollout, then the rest) here; T7 after T5 and T6 are merged.
-- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each (W1, W2, W3 done; T6, C1 and T6b merged; BUG-258 hook in; T7 committed as a partial pass: BUG-197 / BUG-198 open; next: the combat lane's T6c + C3 merge with one full regression): **W1** even less street life
+- **Next in this lane: the user's W1-W3 (2026-12-01, after playing; before T7)**, one commit each (W1, W2, W3 done; T6, C1 and T6b merged; BUG-258 hook in; T7 committed as a partial pass: BUG-197 / BUG-198 open; T6c + C3 merged as de915370c; next: the user's balance call on CarWeaponHitDamage, then BUG-197 / BUG-198): **W1** even less street life
   (`StreetLifeProfile` v2: about 12 moving and 16 parked cars at Medium, own-road share about 15 %; R_STREETS before / after, each
   measure <= 55 %); **W2** about 40 % fewer trees by a seeded, re-runnable thinning rule (no bald patches), and every tree a car can
   reach with a static trunk capsule sized from its trunk (a 60 km/h hit stops the car, no launch); **W3** tunnels that look like
