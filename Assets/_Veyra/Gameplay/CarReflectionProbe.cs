@@ -8,7 +8,8 @@ namespace VeyraCity.Gameplay
     /// GTA V's player-car trick: a real-time reflection probe that rides with the player car and is re-rendered one
     /// cube face per frame, so the clear-coat paint and glass reflect the actual street (buildings, neon, sky) instead
     /// of the skybox. The car itself is on <see cref="CarLayer"/>, which the probe does not render (no self-reflection
-    /// from inside the body). Only the player car gets one: the cost is one low-resolution face per frame.
+    /// from inside the body). Only the player car gets one: the cost is one low-resolution face per frame. T7: on the quality levels
+    /// in <see cref="OffOnLevels"/> (PC_Low, PC_Medium) the probe is off.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class CarReflectionProbe : MonoBehaviour
@@ -34,6 +35,12 @@ namespace VeyraCity.Gameplay
         /// <summary>Refresh cycles started (for the run reports).</summary>
         public static int Cycles { get; private set; }
         int renderId = -1;
+
+        /// <summary>T7: the quality levels without the car probe. Its face renders cost about 6 ms on the worst 1 % of frames there
+        /// (Release, 1080p arena A/B, Logs/T7/ab_*); the paint and the street around the car reflect the city box probes instead.</summary>
+        public static readonly string[] OffOnLevels = { "PC_Low", "PC_Medium" };
+        int levelSeen = -1;
+        bool tierOn = true;
 
         public void Bind(VehicleController car)
         {
@@ -72,6 +79,15 @@ namespace VeyraCity.Gameplay
         void LateUpdateBody()
         {
             if (probe == null) return;
+            int level = QualitySettings.GetQualityLevel();
+            if (level != levelSeen)   // Settings > Graphics quality can change the level at any time
+            {
+                levelSeen = level;
+                tierOn = System.Array.IndexOf(OffOnLevels, QualitySettings.names[level]) < 0;
+                probe.enabled = tierOn;
+                lastPos = new Vector3(1e9f, 0f, 0f);   // switched back on: a fresh cube at once
+            }
+            if (!tierOn) return;
             // Start the next time-sliced refresh once the previous one has finished and MinCycleSeconds have passed.
             if (renderId >= 0 && !probe.IsFinishedRendering(renderId)) return;
             float since = Time.unscaledTime - lastCycle;
