@@ -87,6 +87,10 @@ namespace VeyraCity.UI
         public System.Func<float> Health01, Energy01;
         public System.Func<WeaponHud> WeaponState;
         public System.Func<(bool has, Vector3 point, bool inCone)> Lock;
+        /// <summary>C3: where the turret's barrels point (the reticle sits there) and the turret's yaw relative to the car, degrees (the tick round
+        /// the speedometer), while the weapon is out.</summary>
+        public System.Func<(bool has, Vector3 point, float turretYaw)> Aim;
+        RectTransform turretDir;
         // T5: hit markers bigger and clearer: thicker ticks on a dark outline, a short pulse (PulseScale bigger at first, back in
         // PulseSeconds), and a kill marker that is red, bigger, lasts longer and throws a ring
         const float HitSeconds = 0.26f, KillSeconds = 0.7f, ArcSeconds = 1.1f, PulseSeconds = 0.09f, PulseScale = 0.45f;
@@ -964,6 +968,17 @@ namespace VeyraCity.UI
             dot.pivot = new Vector2(0.5f, 0.5f);
             UIKit.Image(dot, new Color(1f, 1f, 1f, 0.85f), UIKit.Circle);
             reticle.gameObject.SetActive(false);
+            if (tachRoot != null)   // C3: the turret's direction, a tick just outside the speedometer's dial (top = straight ahead; clear of the gear box)
+            {
+                turretDir = UIKit.Box(tachRoot, "TurretDir", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(296f, 296f));
+                turretDir.pivot = new Vector2(0.5f, 0.5f);
+                turretDir.anchoredPosition = Vector2.zero;
+                var tick = UIKit.Box(turretDir, "Tick", new Vector2(0.5f, 1f), Vector2.zero, new Vector2(9f, 13f));
+                tick.pivot = new Vector2(0.5f, 1f);
+                tick.anchoredPosition = Vector2.zero;
+                UIKit.Image(tick, UIKit.Amber).raycastTarget = false;
+                turretDir.gameObject.SetActive(false);
+            }
             hitMark = Cross("HitMarker", 16f, 15f, 4.5f, Color.white, out hitGroup);
             killMark = Cross("KillMarker", 21f, 25f, 6.5f, UIKit.Bad, out killGroup);
             killRing = UIKit.Box(killMark, "KillRing", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(84f, 84f));
@@ -1101,7 +1116,28 @@ namespace VeyraCity.UI
                 }
             }
             bool armed = ws >= WeaponHud.Ready;
-            if (reticle.gameObject.activeSelf != armed) reticle.gameObject.SetActive(armed);
+            // C3: the reticle sits where the barrels point (the hit and kill markers with it); the tick round the speedometer shows the turret's yaw
+            Vector2 reticleAt = Vector2.zero;
+            bool reticleShown = armed && Aim == null;
+            float turretYaw = 0f;
+            var aimCam = armed && Aim != null ? Camera.main : null;
+            if (aimCam != null)
+            {
+                var (hasAim, aimPoint, yaw) = Aim();
+                turretYaw = yaw;
+                Vector3 asp = hasAim ? aimCam.WorldToScreenPoint(aimPoint) : default;
+                if (hasAim && asp.z > 0.5f && RectTransformUtility.ScreenPointToLocalPointInRectangle(root, asp, null, out var at)) { reticleAt = at; reticleShown = true; }
+            }
+            if (reticle.gameObject.activeSelf != reticleShown) reticle.gameObject.SetActive(reticleShown);
+            reticle.anchoredPosition = reticleAt;
+            hitMark.anchoredPosition = reticleAt;
+            killMark.anchoredPosition = reticleAt;
+            if (turretDir != null)
+            {
+                bool tick = armed && Aim != null;
+                if (turretDir.gameObject.activeSelf != tick) turretDir.gameObject.SetActive(tick);
+                if (tick) turretDir.localRotation = Quaternion.Euler(0f, 0f, -turretYaw);
+            }
             bool locked = false;
             var cam = armed && Lock != null ? Camera.main : null;
             if (cam != null)
